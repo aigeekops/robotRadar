@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import RobotViewer from "./viewer/RobotViewer";
 import type { Lang, RobotEntry } from "./types";
 import { siteAsset } from "./siteAssets";
+import { readRobotSource } from "./robotSource";
 import "./styles/compareExperience.css";
 
 type Stats = {
@@ -42,18 +43,9 @@ export default function CompareExperience({
     const controller = new AbortController();
     for (const robot of [a, b]) {
       if (!robot) continue;
-      fetch(siteAsset(robot.urdfUrl), { signal: controller.signal })
-        .then(async (response) => {
-          if (!response.ok) throw Error("URDF unavailable");
-          const xml = new DOMParser().parseFromString(
-            await response.text(),
-            "application/xml",
-          );
-          if (
-            xml.querySelector("parsererror") ||
-            xml.documentElement.tagName !== "robot"
-          )
-            throw Error("Invalid URDF");
+      readRobotSource(robot.urdfUrl)
+        .then(({ xml }) => {
+          if (controller.signal.aborted) return;
           const nodes = Array.from(xml.documentElement.children);
           const links = nodes.filter((n) => n.tagName === "link");
           const joints = nodes.filter((n) => n.tagName === "joint");
@@ -83,8 +75,7 @@ export default function CompareExperience({
               return l?.hasAttribute("lower") && l.hasAttribute("upper");
             }).length,
           };
-          if (!controller.signal.aborted)
-            setEvidence((previous) => ({ ...previous, [robot.id]: { data } }));
+          setEvidence((previous) => ({ ...previous, [robot.id]: { data } }));
         })
         .catch(() => {
           if (!controller.signal.aborted)

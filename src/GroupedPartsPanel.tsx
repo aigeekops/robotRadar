@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  adaptUrdfVisuals,
-  type UrdfVisualAdaptation,
-} from "./core/urdfVisualEvidence";
+import type { UrdfVisualAdaptation } from "./core/urdfVisualEvidence";
 import type { VisualDisplayGroup } from "./core/visualGrouping";
-import { siteAsset } from "./siteAssets";
+import { readRobotSource } from "./robotSource";
 import type { Lang, RobotEntry } from "./types";
 import "./styles/groupedParts.css";
 export type GroupedPartsEvidence = {
@@ -52,18 +49,17 @@ export default function GroupedPartsPanel({
     const abort = new AbortController();
     setLoaded({ key });
     callback.current?.(null);
-    fetch(siteAsset(robot.urdfUrl), { signal: abort.signal })
-      .then((r) => {
-        if (!r.ok) throw Error("Source unavailable");
-        return r.text();
-      })
-      .then((xml) => {
-        const data = adaptUrdfVisuals(xml, {
+    Promise.all([
+      readRobotSource(robot.urdfUrl),
+      import("./core/urdfVisualEvidence"),
+    ])
+      .then(([{ text }, { adaptUrdfVisuals }]) => {
+        if (abort.signal.aborted) return;
+        const data = adaptUrdfVisuals(text, {
           robotId: robot.id,
           sourceCommit: robot.sourceCommit || "",
           urdfUri: robot.urdfUrl,
         });
-        if (abort.signal.aborted) return;
         setLoaded({ key, data });
         callback.current?.({
           robotId: robot.id,
