@@ -1,4 +1,5 @@
 import ChallengeLoading from "./ChallengeLoading";
+import { loadRobotModel } from "./viewer/robotUrdfLoader";
 import { robotMeshCache } from "./viewer/meshCache";
 import {
   withObjMeshSupport,
@@ -193,8 +194,10 @@ export default function ArmReachExperience({
         queueMicrotask(finish);
       });
     };
-    loader.load(
+    loadRobotModel(
+      loader,
       siteAsset(robot.urdfUrl),
+      () => !disposed,
       (loaded) => {
         if (disposed) {
           disposeObject(loaded);
@@ -252,7 +255,6 @@ export default function ArmReachExperience({
         target.position.copy(targets.current[0]);
         queueMicrotask(finish);
       },
-      undefined,
       () => {
         if (!disposed) setStatus("error");
       },
