@@ -1,4 +1,59 @@
 import { test, expect } from "@playwright/test";
+
+test("showroom loads visible WebP thumbnails and upgrades the G1 without replacing its viewer", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (request) =>
+    requests.push(new URL(request.url()).pathname),
+  );
+  await page.setViewportSize({ width: 1100, height: 850 });
+  await page.goto("/?lang=zh");
+  const viewer = page.locator(".viewer[data-mesh-detail]");
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "overview");
+  await expect(viewer).toHaveAttribute("data-render-frames", /^[1-9]/);
+  const thumbs = page.locator(".fleet-thumbnail");
+  await expect(thumbs.first()).toHaveJSProperty("naturalWidth", 256);
+  expect(await thumbs.last().getAttribute("src")).toBeNull();
+  expect(
+    requests.filter((path) => path.endsWith("/g1/robot.urdf")),
+  ).toHaveLength(1);
+  expect(
+    requests.filter((path) => /\/g1\/overview\/.*\.glb$/.test(path)),
+  ).toHaveLength(3);
+  expect(
+    requests.filter(
+      (path) => path.startsWith("/previews/") && path.endsWith(".png"),
+    ),
+  ).toHaveLength(0);
+
+  await thumbs.last().scrollIntoViewIfNeeded();
+  await expect(thumbs.last()).toHaveJSProperty("naturalWidth", 256);
+  const canvas = await viewer.locator("canvas").elementHandle();
+  await page
+    .getByRole("button", { name: "探索部件与系统", exact: true })
+    .click();
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "full");
+  expect(await canvas!.evaluate((element) => element.isConnected)).toBe(true);
+  expect(
+    requests.filter((path) => path.endsWith("/g1/robot.urdf")),
+  ).toHaveLength(1);
+});
+
+test("G1 showroom falls back to the source when an overview mesh is unavailable", async ({
+  page,
+}) => {
+  await page.route("**/g1/overview/*.glb", (route) =>
+    route.fulfill({ status: 404, body: "missing" }),
+  );
+  await page.goto("/");
+  await expect(page.locator(".viewer")).toHaveAttribute(
+    "data-mesh-detail",
+    "full",
+  );
+  await expect(page.locator(".viewer-status")).toHaveCount(0);
+});
+
 test("parsed mesh cache survives explicit reload without new mesh requests and keeps source bounds", async ({
   page,
 }) => {

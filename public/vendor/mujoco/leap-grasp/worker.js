@@ -1,7 +1,6 @@
 import initialize from "../mujoco.js";
 import { createGraspSimulation } from "./runtime.js";
-let engine,
-  model,
+let model,
   simulation,
   timer = null,
   initializing = false,
@@ -13,13 +12,13 @@ const halt = () => {
   timer = null;
   active = false;
 };
-async function setup(base) {
+async function setup(base, sidecars) {
   if (simulation) return simulation.snapshot();
   if (initializing) throw Error("Engine is loading");
-  initializing = true;
   const root = new URL(base);
   if (root.origin !== self.location.origin)
     throw Error("Same-origin assets required");
+  initializing = true;
   const abort = new AbortController(),
     timeout = setTimeout(() => abort.abort(), 45000);
   const get = async (path) => {
@@ -32,46 +31,83 @@ async function setup(base) {
       new Uint8Array(await crypto.subtle.digest("SHA-256", buffer)),
       (b) => b.toString(16).padStart(2, "0"),
     ).join("");
-  try {
-    const profile = await (
-      await get("vendor/mujoco/leap-grasp/profile.json")
-    ).json();
-    const modelBytes = await (
-      await get("vendor/mujoco/leap-grasp/model.xml")
-    ).arrayBuffer();
+  const readMesh = async (path) => {
+    if (sidecars && typeof DecompressionStream !== "undefined") {
+      try {
+        const response = await get(path + ".gz");
+        const buffer = await response.arrayBuffer();
+        const magic = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+        if (magic[0] === 0x1f && magic[1] === 0x8b)
+          return await new Response(
+            new Blob([buffer])
+              .stream()
+              .pipeThrough(new DecompressionStream("gzip")),
+          ).arrayBuffer();
+        if (response.headers.get("content-encoding") === "gzip") return buffer;
+      } catch (error) {
+        if (abort.signal.aborted) throw error;
+      }
+    }
+    return (await get(path)).arrayBuffer();
+  };
+  const readSources = async () => {
+    const [profile, modelBytes, provenance] = await Promise.all([
+      get("vendor/mujoco/leap-grasp/profile.json").then((r) => r.json()),
+      get("vendor/mujoco/leap-grasp/model.xml").then((r) => r.arrayBuffer()),
+      get("robots/leap_hand/provenance.json").then((r) => r.json()),
+    ]);
     if ((await hash(modelBytes)) !== profile.mjcfSha256)
       throw Error("Model hash mismatch");
-    const provenance = await (
-      await get("robots/leap_hand/provenance.json")
-    ).json();
     if (provenance.commit !== profile.sourceCommit)
       throw Error("Source revision mismatch");
-    engine = await initialize({
-      locateFile: (p) => new URL("../" + p, import.meta.url).href,
-    });
+
+    const xml = new TextDecoder().decode(modelBytes);
+    const files = [
+      ...new Set([...xml.matchAll(/file="([^"]+)"/g)].map((m) => m[1])),
+    ];
+    if (files.length !== 8) throw Error("Unexpected source mesh count");
+    const meshes = [];
+    for (let start = 0; start < files.length; start += 4) {
+      const batch = await Promise.all(
+        files.slice(start, start + 4).map(async (file) => {
+          if (!/^[a-z_]+\.stl$/.test(file)) throw Error("Unexpected mesh path");
+          const entry = provenance.files.find((f) => f.file === file);
+          if (!entry) throw Error("Missing mesh provenance");
+          const bytes = await readMesh("robots/leap_hand/" + file);
+          if ((await hash(bytes)) !== entry.sha256)
+            throw Error("Mesh hash mismatch");
+          return [file, new Uint8Array(bytes)];
+        }),
+      );
+      meshes.push(...batch);
+    }
+    return { profile, xml, meshes };
+  };
+  try {
+    const [engine, { profile, xml, meshes }] = await Promise.all([
+      initialize({
+        locateFile: (p) => new URL("../" + p, import.meta.url).href,
+      }),
+      readSources(),
+    ]);
     if (engine.mj_versionString() !== profile.engineVersion)
       throw Error("Engine version mismatch");
     engine.FS.mkdir("/leap");
-    const xml = new TextDecoder().decode(modelBytes),
-      files = [
-        ...new Set([...xml.matchAll(/file="([^"]+)"/g)].map((m) => m[1])),
-      ];
-    if (files.length !== 8) throw Error("Unexpected source mesh count");
-    for (const file of files) {
-      if (!/^[a-z_]+\.stl$/.test(file)) throw Error("Unexpected mesh path");
-      const entry = provenance.files.find((f) => f.file === file);
-      if (!entry) throw Error("Missing mesh provenance");
-      const bytes = await (await get("robots/leap_hand/" + file)).arrayBuffer();
-      if ((await hash(bytes)) !== entry.sha256)
-        throw Error("Mesh hash mismatch");
-      engine.FS.writeFile("/leap/" + file, new Uint8Array(bytes));
-    }
+    for (const [file, bytes] of meshes)
+      engine.FS.writeFile("/leap/" + file, bytes);
     engine.FS.writeFile("/leap/model.xml", xml);
     model = engine.MjModel.mj_loadXML("/leap/model.xml");
-    simulation = createGraspSimulation(engine, model);
+    try {
+      simulation = createGraspSimulation(engine, model);
+    } catch (error) {
+      model.delete();
+      model = null;
+      throw error;
+    }
     self.postMessage({ type: "profile", profile });
     return simulation.snapshot();
   } finally {
+    abort.abort();
     clearTimeout(timeout);
     initializing = false;
   }
@@ -95,11 +131,11 @@ function resume() {
   }, 20);
 }
 self.onmessage = async ({ data }) => {
-  const { id, action, base } = data || {};
+  const { id, action, base, sidecars } = data || {};
   try {
     if (disposed) throw Error("Worker disposed");
     if (action === "init") {
-      const snapshot = await setup(base);
+      const snapshot = await setup(base, sidecars);
       send(id, snapshot);
       return;
     }

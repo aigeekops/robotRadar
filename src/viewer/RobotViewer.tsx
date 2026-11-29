@@ -1,4 +1,6 @@
+import { loadRobotModel } from "./robotUrdfLoader";
 import { robotMeshCache } from "./meshCache";
+import { g1OverviewPath, loadG1Overview } from "./g1Overview";
 import {
   withObjMeshSupport,
   withCompressedMeshSupport,
@@ -33,6 +35,7 @@ type Props = {
   onLoaded: (info: ModelInfo) => void;
   resetToken: number;
   ignoreJointLimits?: boolean;
+  overview?: boolean;
 };
 /** Procedural studio scenery. None of these objects are robot parts or physical claims. */
 function createWorkshop(): THREE.Group {
@@ -315,6 +318,11 @@ export default function RobotViewer(props: Props) {
     observer.observe(element);
     const manager = new THREE.LoadingManager();
     manager.setURLModifier(siteAsset);
+    const useOverview =
+      callbacks.current.overview &&
+      /\/g1\/robot\.urdf(?:[?#]|$)/.test(props.url);
+    const overviewMeshes = new Map<THREE.Mesh, string>();
+    let detailRequested = false;
     let failed = false;
     let pendingMeshes = 0;
     let robotParsed = false;
@@ -406,6 +414,7 @@ export default function RobotViewer(props: Props) {
         element.dataset.modelLoadMs = String(
           Math.round(performance.now() - loadStarted),
         );
+        element.dataset.meshDetail = overviewMeshes.size ? "overview" : "full";
         setStatus("ready");
       }
     };
@@ -424,9 +433,32 @@ export default function RobotViewer(props: Props) {
         withObjMeshSupport(loader.loadMeshCb.bind(loader)),
       ),
     );
+    const previewManager = new THREE.LoadingManager();
+    previewManager.setURLModifier(siteAsset);
+    const overviewLoader = robotMeshCache.wrap(loadG1Overview);
+    const loadDetail = () => {
+      detailRequested = true;
+      for (const [mesh, path] of overviewMeshes) {
+        defaultMeshLoader(path, previewManager, (original, error) => {
+          if (disposed || error || !(original instanceof THREE.Mesh)) {
+            robotMeshCache.disposeInstance(original);
+            return;
+          }
+          mesh.geometry.dispose();
+          mesh.geometry = original.geometry;
+          for (const material of Array.isArray(original.material)
+            ? original.material
+            : [original.material])
+            material.dispose();
+          overviewMeshes.delete(mesh);
+          if (!overviewMeshes.size) element.dataset.meshDetail = "full";
+          invalidate();
+        });
+      }
+    };
     loader.loadMeshCb = (path, loadingManager, done) => {
       pendingMeshes += 1;
-      defaultMeshLoader(path, loadingManager, (object, error) => {
+      const finish = (object: THREE.Object3D, error?: Error) => {
         if (disposed) {
           robotMeshCache.disposeInstance(object);
           return;
@@ -441,10 +473,29 @@ export default function RobotViewer(props: Props) {
           }
         }
         queueMicrotask(finalizeModel);
+      };
+      const overviewPath = useOverview ? g1OverviewPath(path) : null;
+      if (!overviewPath) {
+        defaultMeshLoader(path, loadingManager, finish);
+        return;
+      }
+      loadingManager.itemStart(path);
+      overviewLoader(overviewPath, previewManager, (object, error) => {
+        if (disposed) robotMeshCache.disposeInstance(object);
+        else if (!error && object instanceof THREE.Mesh) {
+          overviewMeshes.set(object, path);
+          finish(object);
+        } else {
+          robotMeshCache.disposeInstance(object);
+          defaultMeshLoader(path, loadingManager, finish);
+        }
+        loadingManager.itemEnd(path);
       });
     };
-    loader.load(
+    loadRobotModel(
+      loader,
       props.url,
+      () => !disposed,
       (robot) => {
         if (disposed) {
           robotMeshCache.disposeInstance(robot);
@@ -490,7 +541,6 @@ export default function RobotViewer(props: Props) {
         robotParsed = true;
         queueMicrotask(finalizeModel);
       },
-      undefined,
       (error) => {
         if (!disposed) {
           setStatus("error");
@@ -557,6 +607,16 @@ export default function RobotViewer(props: Props) {
         }
         element.dataset.cameraTransition = String(!!cameraTransition.current);
         controls.update();
+        if (
+          finalized &&
+          !detailRequested &&
+          overviewMeshes.size &&
+          runtime.current &&
+          (!callbacks.current.overview ||
+            camera.position.distanceTo(controls.target) <
+              runtime.current.radius * 1.6)
+        )
+          loadDetail();
         if (dirty && finalized) {
           runtime.current?.updateStudy();
           renderer.render(scene, camera);

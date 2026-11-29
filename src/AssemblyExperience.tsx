@@ -1,4 +1,5 @@
 import ChallengeLoading from "./ChallengeLoading";
+import { loadRobotModel } from "./viewer/robotUrdfLoader";
 import { robotMeshCache } from "./viewer/meshCache";
 import { fitAssemblyOverview } from "./core/assemblyOverviewFit";
 import { assemblyTrayLayout } from "./core/assemblyTrayLayout";
@@ -83,6 +84,7 @@ export default function AssemblyExperience({
 }: Props) {
   const t = (zh: string, en: string) => (lang === "zh" ? zh : en);
   const host = useRef<HTMLDivElement>(null);
+  const requestRender = useRef<() => void>(() => {});
   const markerButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const [steps, setSteps] = useState<VisualStep[]>([]);
   const [session, setSession] = useState<BuildSession>(initialBuild);
@@ -125,8 +127,13 @@ export default function AssemblyExperience({
     );
   };
   selectRef.current = select;
+  const ticking =
+    status === "ready" &&
+    !session.paused &&
+    session.phase !== "complete" &&
+    (session.started || session.auto);
   useEffect(() => {
-    if (status !== "ready") return;
+    if (!ticking) return;
     let previous = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -135,7 +142,7 @@ export default function AssemblyExperience({
       setSession((s) => tickBuild(s, dt, steps.length));
     }, 40);
     return () => clearInterval(timer);
-  }, [status, steps.length]);
+  }, [steps.length, ticking]);
   useEffect(() => {
     const release = () =>
       setSession((s) => ({ ...s, held: false, confirmation: 0 }));
@@ -158,8 +165,9 @@ export default function AssemblyExperience({
     };
   }, []);
   useEffect(() => {
-    const element = host.current;
-    if (!element) return;
+    const hostElement = host.current;
+    if (!hostElement) return;
+    const element = hostElement;
     let disposed = false,
       frame = 0,
       pending = 0,
@@ -176,6 +184,19 @@ export default function AssemblyExperience({
     >();
     let radius = 1,
       sceneSteps: SceneStep[] = [];
+    let width = element.clientWidth,
+      height = element.clientHeight,
+      cameraDirty = true,
+      renderedFrames = 0;
+    const invalidate = () => {
+      if (!disposed && !frame && !document.hidden)
+        frame = requestAnimationFrame(animate);
+    };
+    requestRender.current = invalidate;
+    const cameraChanged = () => {
+      cameraDirty = true;
+      invalidate();
+    };
     const sourceMatrices = new Map<THREE.Mesh, THREE.Matrix4>();
     setStatus("loading");
     setLoadProgress({ completed: 0, total: 0 });
@@ -202,9 +223,12 @@ export default function AssemblyExperience({
       reducedMotion = document.documentElement.dataset.reducedMotion === "true";
       controls.enableDamping = !reducedMotion;
       element.dataset.reducedMotion = String(reducedMotion);
+      invalidate();
     };
     preferenceChanged();
     window.addEventListener("robot-radar-motion-preference", preferenceChanged);
+    document.addEventListener("visibilitychange", invalidate);
+    controls.addEventListener("change", cameraChanged);
     controls.minDistance = 0.5;
     controls.maxDistance = 15;
     const photography = installPhotographicLighting(scene, renderer);
@@ -262,11 +286,12 @@ export default function AssemblyExperience({
     targetRing.position.y = 0.035;
     room.add(targetRing);
     const observer = new ResizeObserver(() => {
-      const w = element.clientWidth,
-        h = element.clientHeight;
-      camera.aspect = w / Math.max(1, h);
+      width = element.clientWidth;
+      height = element.clientHeight;
+      camera.aspect = width / Math.max(1, height);
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(width, height);
+      cameraChanged();
     });
     observer.observe(element);
     const manager = new THREE.LoadingManager();
@@ -440,6 +465,7 @@ export default function AssemblyExperience({
         element.dataset.sourceStepIds = JSON.stringify(order);
         setSteps(sceneSteps.map(({ id, meshes }) => ({ id, meshes })));
         setStatus("ready");
+        invalidate();
       } catch (e) {
         fail(e);
       }
@@ -469,8 +495,10 @@ export default function AssemblyExperience({
         queueMicrotask(finalize);
       });
     };
-    loader.load(
+    loadRobotModel(
+      loader,
       robot.urdfUrl,
+      () => !disposed,
       (loaded) => {
         if (disposed) {
           robotMeshCache.disposeInstance(loaded);
@@ -480,7 +508,6 @@ export default function AssemblyExperience({
         parsed = true;
         queueMicrotask(finalize);
       },
-      undefined,
       fail,
     );
     const raycaster = new THREE.Raycaster(),
@@ -515,81 +542,106 @@ export default function AssemblyExperience({
     const project = (point: THREE.Vector3) => {
       const p = point.clone().project(camera);
       return {
-        x: (p.x * 0.5 + 0.5) * element.clientWidth,
+        x: (p.x * 0.5 + 0.5) * width,
         y: (-0.5 * p.y + 0.5) * element.clientHeight,
         visible: p.z < 1 && p.z > -1,
       };
     };
-    const animate = () => {
-      if (disposed) return;
-      const state = sessionRef.current;
-      const trayStart = state.step + trayPageRef.current * 4;
-      sceneSteps.forEach((step, index) => {
-        const slot = Math.max(0, index - trayStart),
-          side = slot % 2 === 0 ? -1 : 1,
-          row = Math.floor(slot / 2);
-        const offset = overviewRef.current
-          ? overviewOffsets[index]
-          : new THREE.Vector3(
-              side * radius * 1.35 - step.center.x,
-              radius * 0.35 - step.bounds.min.y,
-              (row === 0 ? 0.6 : -0.6) * radius - step.center.z,
-            );
-        const built = index < state.step || state.phase === "complete";
-        const current = index === state.step;
-        step.group.visible =
-          built ||
-          (current && state.phase !== "pick") ||
-          (index >= state.step &&
-            (overviewRef.current ||
-              (index >= trayStart && index < trayStart + 4)));
-        if (built || (current && state.phase === "confirm"))
-          step.group.position.set(0, 0, 0);
-        else if (current && state.phase === "flying") {
-          const p = reducedMotion
-            ? 1
-            : state.fly * state.fly * (3 - 2 * state.fly);
-          step.group.position.copy(offset).multiplyScalar(1 - p);
-          step.group.position.y += Math.sin(Math.PI * p) * radius * 0.4;
-        } else step.group.position.copy(offset);
-        for (const mesh of step.meshesList) {
-          const materials = Array.isArray(mesh.material)
-            ? mesh.material
-            : [mesh.material];
-          for (const material of materials) {
-            const m = material as THREE.MeshStandardMaterial;
-            if (m.emissive) {
-              const original = materialOriginals.get(material);
-              if (current && !built) {
-                m.emissive.set(0x167b91);
-                m.emissiveIntensity = reducedMotion
-                  ? 0.7
-                  : 0.7 + 0.25 * Math.sin(performance.now() / 240);
-              } else if (original) {
-                m.emissive.copy(original.color);
-                m.emissiveIntensity = original.intensity;
-              }
-            }
+    let lastPose = "",
+      lastFly = -1;
+    const offset = (step: SceneStep, index: number, trayStart: number) => {
+      if (overviewRef.current) return overviewOffsets[index];
+      const slot = Math.max(0, index - trayStart);
+      return new THREE.Vector3(
+        (slot % 2 === 0 ? -1 : 1) * radius * 1.35 - step.center.x,
+        radius * 0.35 - step.bounds.min.y,
+        (Math.floor(slot / 2) === 0 ? 0.6 : -0.6) * radius - step.center.z,
+      );
+    };
+    const updateHighlight = (
+      step: SceneStep,
+      highlighted: boolean,
+      intensity: number,
+    ) => {
+      for (const mesh of step.meshesList) {
+        for (const material of Array.isArray(mesh.material)
+          ? mesh.material
+          : [mesh.material]) {
+          const m = material as THREE.MeshStandardMaterial;
+          const original = materialOriginals.get(material);
+          if (!original) continue;
+          if (highlighted) {
+            m.emissive.set(0x167b91);
+            m.emissiveIntensity = intensity;
+          } else {
+            m.emissive.copy(original.color);
+            m.emissiveIntensity = original.intensity;
           }
         }
-      });
-      room.visible = !overviewRef.current;
-      overviewRoom.visible = overviewRef.current;
-      scene.fog = overviewRef.current ? null : roomFog;
-      const layoutKey = `${overviewRef.current}:${element.clientWidth}:${element.clientHeight}`;
-      if (sceneSteps.length && lastLayout !== layoutKey) {
+      }
+    };
+    function animate(now: number) {
+      frame = 0;
+      if (disposed || document.hidden) return;
+      const state = sessionRef.current;
+      const overview = overviewRef.current;
+      const trayPage = trayPageRef.current;
+      const trayStart = state.step + trayPage * 4;
+      const target = sceneSteps[state.step];
+      const pulse = !!target && !reducedMotion && !state.paused;
+      const intensity = pulse ? 0.7 + 0.25 * Math.sin(now / 240) : 0.7;
+      const poseKey = `${sceneSteps.length}:${state.step}:${state.phase}:${state.paused}:${overview}:${trayPage}:${reducedMotion}`;
+      const poseChanged = lastPose !== poseKey;
+      const flightChanged = state.phase === "flying" && lastFly !== state.fly;
+      lastFly = state.fly;
+
+      if (poseChanged) {
+        lastPose = poseKey;
+        sceneSteps.forEach((step, index) => {
+          const built = index < state.step || state.phase === "complete";
+          const current = index === state.step;
+          step.group.visible =
+            built ||
+            (current && state.phase !== "pick") ||
+            (index >= state.step &&
+              (overview || (index >= trayStart && index < trayStart + 4)));
+          if (built || (current && state.phase === "confirm"))
+            step.group.position.set(0, 0, 0);
+          else step.group.position.copy(offset(step, index, trayStart));
+          updateHighlight(step, current && !built, intensity);
+        });
+        room.visible = !overview;
+        overviewRoom.visible = overview;
+        scene.fog = overview ? null : roomFog;
+        if (ghostModel) ghostModel.visible = state.phase !== "complete";
+      } else if (pulse) {
+        updateHighlight(target, true, intensity);
+      }
+      if (
+        target &&
+        state.phase === "flying" &&
+        (poseChanged || flightChanged)
+      ) {
+        const p = reducedMotion
+          ? 1
+          : state.fly * state.fly * (3 - 2 * state.fly);
+        target.group.position
+          .copy(offset(target, state.step, trayStart))
+          .multiplyScalar(1 - p);
+        target.group.position.y += Math.sin(Math.PI * p) * radius * 0.4;
+      }
+
+      const layoutKey = `${overview}:${width}:${height}`;
+      const layoutChanged = !!sceneSteps.length && lastLayout !== layoutKey;
+      if (layoutChanged) {
         lastLayout = layoutKey;
-        if (overviewRef.current) {
+        if (overview) {
           const all = new THREE.Box3();
           overviewRoom.children
             .slice(0, -1)
             .forEach((tray) => all.union(new THREE.Box3().setFromObject(tray)));
-          sceneSteps.forEach((s) =>
-            all.union(
-              s.bounds
-                .clone()
-                .translate(overviewOffsets[sceneSteps.indexOf(s)]),
-            ),
+          sceneSteps.forEach((step, index) =>
+            all.union(step.bounds.clone().translate(overviewOffsets[index])),
           );
           const fit = fitAssemblyOverview(
             all,
@@ -607,10 +659,9 @@ export default function AssemblyExperience({
           camera.position.set(radius * 2, radius * 1.3, radius * 2.7);
           controls.target.set(0, radius * 0.55, 0);
         }
-        controls.update();
       }
-      if (ghostModel) ghostModel.visible = state.phase !== "complete";
-      if (sceneSteps.length) {
+
+      if (sceneSteps.length && (poseChanged || flightChanged)) {
         element.dataset.placedMeshes = String(
           sceneSteps
             .filter(
@@ -619,27 +670,13 @@ export default function AssemblyExperience({
             )
             .reduce((sum, step) => sum + step.meshes, 0),
         );
-        element.dataset.trayProjections = JSON.stringify(
-          sceneSteps
-            .slice(
-              overviewRef.current ? state.step : trayStart,
-              overviewRef.current ? sceneSteps.length : trayStart + 4,
-            )
-            .map((step, slot) => {
-              const point = step.center.clone().add(step.group.position);
-              return {
-                step: (overviewRef.current ? state.step : trayStart) + slot,
-                ...project(point),
-              };
-            }),
-        );
-        element.dataset.trayOverview = String(overviewRef.current);
+        element.dataset.trayOverview = String(overview);
         element.dataset.visiblePendingParts = String(
           sceneSteps.filter(
             (step, index) => index >= state.step && step.group.visible,
           ).length,
         );
-        element.dataset.trayPage = String(trayPageRef.current);
+        element.dataset.trayPage = String(trayPage);
         element.dataset.trayTotal = String(
           Math.max(0, sceneSteps.length - state.step),
         );
@@ -649,45 +686,64 @@ export default function AssemblyExperience({
         if (state.phase === "complete") {
           let max = 0;
           scene.updateMatrixWorld(true);
-          sourceMatrices.forEach((target, mesh) => {
+          sourceMatrices.forEach((matrix, mesh) => {
             mesh.matrixWorld.elements.forEach((n, i) => {
-              max = Math.max(max, Math.abs(n - target.elements[i]));
+              max = Math.max(max, Math.abs(n - matrix.elements[i]));
             });
           });
           element.dataset.maxAssemblyError = String(max);
         } else delete element.dataset.maxAssemblyError;
       }
-      const target = sceneSteps[state.step];
-      markerButtons.current.forEach((button, i) => {
-        if (!button) return;
-        const visible = state.phase === "confirm" && target;
-        button.style.display = visible ? "flex" : "none";
-        if (visible) {
-          const size = target.bounds.getSize(new THREE.Vector3());
-          const point = target.center
-            .clone()
-            .add(
-              new THREE.Vector3(
-                (i === 0 ? -1 : 1) * Math.max(size.x * 0.5, radius * 0.07),
-                (i === 0 ? 1 : -1) * Math.max(size.y * 0.2, radius * 0.035),
-                Math.max(size.z * 0.5, radius * 0.03),
-              ),
-            );
-          const screen = project(point);
-          button.style.left = `${screen.x}px`;
-          button.style.top = `${screen.y}px`;
-          button.style.visibility = screen.visible ? "visible" : "hidden";
-        }
-      });
+
       controls.update();
+      if (cameraDirty || poseChanged || flightChanged || layoutChanged) {
+        camera.updateMatrixWorld();
+        if (sceneSteps.length) {
+          const first = overview ? state.step : trayStart;
+          element.dataset.trayProjections = JSON.stringify(
+            sceneSteps
+              .slice(first, overview ? sceneSteps.length : trayStart + 4)
+              .map((step, slot) => ({
+                step: first + slot,
+                ...project(step.center.clone().add(step.group.position)),
+              })),
+          );
+        }
+        markerButtons.current.forEach((button, i) => {
+          if (!button) return;
+          const visible = state.phase === "confirm" && target;
+          button.style.display = visible ? "flex" : "none";
+          if (visible) {
+            const size = target.bounds.getSize(new THREE.Vector3());
+            const point = target.center
+              .clone()
+              .add(
+                new THREE.Vector3(
+                  (i === 0 ? -1 : 1) * Math.max(size.x * 0.5, radius * 0.07),
+                  (i === 0 ? 1 : -1) * Math.max(size.y * 0.2, radius * 0.035),
+                  Math.max(size.z * 0.05, radius * 0.03),
+                ),
+              );
+            const screen = project(point);
+            button.style.left = `${screen.x}px`;
+            button.style.top = `${screen.y}px`;
+            button.style.visibility = screen.visible ? "visible" : "hidden";
+          }
+        });
+        cameraDirty = false;
+      }
       renderer.render(scene, camera);
-      frame = requestAnimationFrame(animate);
-    };
-    frame = requestAnimationFrame(animate);
+      element.dataset.renderFrames = String(++renderedFrames);
+      if (pulse) invalidate();
+    }
+    invalidate();
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
+      requestRender.current = () => {};
       observer.disconnect();
+      document.removeEventListener("visibilitychange", invalidate);
+      controls.removeEventListener("change", cameraChanged);
       window.removeEventListener(
         "robot-radar-motion-preference",
         preferenceChanged,
@@ -720,6 +776,17 @@ export default function AssemblyExperience({
       renderer.domElement.remove();
     };
   }, [robot.urdfUrl, reload]);
+  useEffect(() => {
+    requestRender.current();
+  }, [
+    status,
+    session.step,
+    session.phase,
+    session.fly,
+    session.paused,
+    trayPage,
+    trayOverview,
+  ]);
   const hold = (index: number, pressed: boolean) =>
     setSession((s) => holdBuildMarker(s, index, pressed));
   const reset = () => {
