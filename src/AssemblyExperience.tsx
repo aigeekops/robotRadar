@@ -8,6 +8,10 @@ import {
   withCompressedMeshSupport,
 } from "./viewer/urdfMeshLoader";
 import {
+  showroomModel,
+  withShowroomOverview,
+} from "./viewer/showroomOverview";
+import {
   installPhotographicLighting,
   photographicMaterial,
   collectMaterialTextures,
@@ -473,10 +477,15 @@ export default function AssemblyExperience({
     const loader = new URDFLoader(manager);
     loader.workingPath = window.location.origin;
     loader.parseCollision = false;
-    const original = robotMeshCache.wrap(
-      withCompressedMeshSupport(
-        withObjMeshSupport(loader.loadMeshCb.bind(loader)),
+    // Every part still arrives as one owned mesh per URDF link, but from the
+    // packed showroom asset instead of 26 STL sidecars on a slow link.
+    const original = withShowroomOverview(
+      robotMeshCache.wrap(
+        withCompressedMeshSupport(
+          withObjMeshSupport(loader.loadMeshCb.bind(loader)),
+        ),
       ),
+      showroomModel(robot.urdfUrl),
     );
     loader.loadMeshCb = (path, mgr, done) => {
       pending++;

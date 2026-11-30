@@ -10,6 +10,10 @@ import {
   withObjMeshSupport,
   withCompressedMeshSupport,
 } from "./viewer/urdfMeshLoader";
+import {
+  showroomModel,
+  withShowroomOverview,
+} from "./viewer/showroomOverview";
 import { siteAsset } from "./siteAssets";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -335,10 +339,16 @@ export default function DriveExperience({
       camera.lookAt(cameraLook);
       lighting.fit(height, new THREE.Vector3(0, height * 0.5, 0));
     };
-    const defaultMesh = robotMeshCache.wrap(
-      withCompressedMeshSupport(
-        withObjMeshSupport(loader.loadMeshCb.bind(loader)),
+    // Packed showroom meshes keep the course playable on slow links: one
+    // prefetched asset instead of every STL/DAE sidecar. Other robots keep the
+    // full-detail path.
+    const defaultMesh = withShowroomOverview(
+      robotMeshCache.wrap(
+        withCompressedMeshSupport(
+          withObjMeshSupport(loader.loadMeshCb.bind(loader)),
+        ),
       ),
+      showroomModel(robot.urdfUrl),
     );
     loader.loadMeshCb = (path, m, done) => {
       pending++;

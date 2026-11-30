@@ -1,5 +1,6 @@
 import {
   Group,
+  LoadingManager,
   Mesh,
   type BufferGeometry,
   type Material,
@@ -7,6 +8,8 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { UrdfMeshLoader } from "./urdfMeshLoader";
+import { robotMeshCache } from "./meshCache";
+import { siteAsset } from "../siteAssets";
 
 export function showroomModel(path: string) {
   const match = /\/robots\/(g1|go2)\/robot\.urdf(?:[?#]|$)/.exec(path);
@@ -90,3 +93,78 @@ export const loadShowroomOverview: UrdfMeshLoader = (path, manager, done) => {
     (error) => done(new Group(), error),
   );
 };
+
+/** One shared, never-disposed template per packed model. It is parsed once and
+ * reused by every challenge scene, so the ~1 MB asset the showroom already
+ * prefetches also covers the drive course and the assembly tray. */
+const packs = new Map<string, Promise<Group | null>>();
+const packManager = new LoadingManager();
+packManager.setURLModifier(siteAsset);
+
+export function showroomPackPath(model: string) {
+  return `/robots/${model}/overview/${model}-showroom.glb`;
+}
+
+function loadShowroomPack(model: string) {
+  let promise = packs.get(model);
+  if (!promise) {
+    promise = new Promise<Group | null>((resolve) => {
+      loadShowroomOverview(
+        showroomPackPath(model),
+        packManager,
+        (group, error) => {
+          resolve(error || !(group instanceof Group) ? null : group);
+        },
+      );
+    });
+    packs.set(model, promise);
+  }
+  return promise;
+}
+
+export function resetShowroomPacks() {
+  packs.clear();
+}
+
+/** Serve challenge meshes from the packed showroom model. A G1 challenge
+ * otherwise pulls 26 compressed STL sidecars (~10 MB) and a Go2 challenge the
+ * DAE set; on a slow link that never finishes, so the scene sits on its loading
+ * state. The URDF joint tree stays authoritative: only the visual mesh source
+ * changes, one owned instance per link. Unknown robots, paths, packed models or
+ * a failed download keep the caller's full-detail loader. */
+export function withShowroomOverview(
+  fallback: UrdfMeshLoader,
+  model: string | null | undefined,
+): UrdfMeshLoader {
+  if (!model) return fallback;
+  return (path, manager, done) => {
+    const meshName = showroomMeshName(model, path);
+    if (!meshName) {
+      fallback(path, manager, done);
+      return;
+    }
+    manager.itemStart(path);
+    void loadShowroomPack(model).then(
+      (pack) => {
+        const template = pack?.getObjectByName(meshName);
+        if (!(template instanceof Mesh)) {
+          manager.itemEnd(path);
+          fallback(path, manager, done);
+          return;
+        }
+        // Never hand out the template itself: each consumer owns and may
+        // dispose its own geometry/materials.
+        const mesh = robotMeshCache.cloneInstance(template);
+        try {
+          done(model === "go2" ? new Group().add(mesh) : mesh);
+        } finally {
+          manager.itemEnd(path);
+        }
+      },
+      () => {
+        manager.itemEnd(path);
+        fallback(path, manager, done);
+      },
+    );
+  };
+}
