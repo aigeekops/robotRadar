@@ -27,6 +27,7 @@ import {
   manualLanguagePreference,
 } from "./core/locale";
 import { siteAsset } from "./siteAssets";
+import wechatQr from "./assets/wechat-qr.jpg";
 import { lazy, useCallback, useEffect, useRef, useState } from "react";
 import DeferredFeature from "./DeferredFeature";
 import { readRobotSource } from "./robotSource";
@@ -41,12 +42,14 @@ import {
   Eye,
   EyeOff,
   GitCompareArrows,
+  Github,
   Globe2,
   Layers3,
   Maximize2,
   MousePointer2,
   Pause,
   Play,
+  QrCode,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -122,6 +125,7 @@ function readLanguagePreference(): unknown {
 }
 export default function App() {
   const saved = useRef(readSaved());
+  const wechatDialog = useRef<HTMLDialogElement>(null);
   const initialNavigation = useRef(
     parseNavigation(location.search, {
       fallback: {
@@ -856,10 +860,25 @@ export default function App() {
           </a>
         </nav>
         <div className="top-actions">
-          <span className="local-badge">
-            <i />
-            {t("具身学习站", "EMBODIED LAB")}
-          </span>
+          <button
+            className="project-link"
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls="wechat-follow"
+            onClick={() => wechatDialog.current?.showModal()}
+          >
+            <QrCode size={14} aria-hidden="true" />
+            {t("公众号", "WeChat")}
+          </button>
+          <a
+            className="project-link"
+            href="https://github.com/aigeekops/robotRadar"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Github size={14} aria-hidden="true" />
+            GitHub
+          </a>
           <button
             className="language"
             onClick={() => {
@@ -880,6 +899,35 @@ export default function App() {
           </button>
         </div>
       </header>
+      <dialog
+        className="wechat-follow"
+        id="wechat-follow"
+        ref={wechatDialog}
+        aria-labelledby="wechat-follow-title"
+        aria-describedby="wechat-follow-help"
+      >
+        <form method="dialog">
+          <button type="submit" aria-label={t("关闭", "Close")}>
+            <X size={18} aria-hidden="true" />
+          </button>
+        </form>
+        <h2 id="wechat-follow-title">
+          {t("关注「极客行动」", "Follow 极客行动 on WeChat")}
+        </h2>
+        <img
+          src={wechatQr}
+          width={258}
+          height={258}
+          loading="lazy"
+          alt={t("极客行动微信公众号二维码", "QR code for 极客行动 on WeChat")}
+        />
+        <p id="wechat-follow-help">
+          {t(
+            "微信扫一扫，或在微信搜一搜「极客行动」。",
+            "Scan with WeChat, or search for “极客行动” in the app.",
+          )}
+        </p>
+      </dialog>
       {experience === "build" && robot ? (
         <DeferredFeature key="build" lang={lang}>
           <AssemblyExperience

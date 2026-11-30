@@ -112,18 +112,22 @@ button:disabled {
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 8px;
 }
-.local-badge {
-  font-size: 9px;
-  font-family: "Space Grotesk", sans-serif;
-  letter-spacing: 1px;
-  color: #818987;
-  display: flex;
+.project-link {
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
 }
-.local-badge i,
+.project-link:hover {
+  border-color: var(--orange);
+}
 .stage-heading p i {
   height: 5px;
   width: 5px;
@@ -136,7 +140,7 @@ button:disabled {
   align-items: center;
   gap: 7px;
   border-left: 1px solid var(--border);
-  padding-left: 20px;
+  padding-left: 12px;
   font-size: 12px;
 }
 .section-heading {

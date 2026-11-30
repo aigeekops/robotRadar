@@ -60,6 +60,50 @@ body {
   color: #d8e0e4;
   border-color: #38434a;
 }
+.wechat-follow {
+  position: fixed;
+  width: min(340px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #151c23;
+  color: #e4e9eb;
+  text-align: center;
+}
+.wechat-follow::backdrop {
+  background: rgb(0 0 0 / 70%);
+}
+.wechat-follow button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+}
+.wechat-follow button:hover {
+  background: #26333c;
+}
+.wechat-follow h2 {
+  margin: 4px 24px 14px;
+  font-size: 20px;
+  line-height: 1.4;
+}
+.wechat-follow img {
+  display: block;
+  width: min(224px, 100%);
+  height: auto;
+  margin: 0 auto;
+}
+.wechat-follow p {
+  margin: 14px 0 0;
+  color: #c2cdd4;
+  font-size: 13px;
+  line-height: 1.6;
+}
 .immersive.lab-page > .section-heading,
 .immersive.lab-page .stage-caption,
 .immersive.lab-page .model-summary,
@@ -650,9 +694,6 @@ body {
   .immersive .topbar nav {
     gap: 18px;
   }
-  .immersive .local-badge {
-    display: none;
-  }
   .immersive .inspector {
     width: 335px;
     right: 12px;
@@ -787,9 +828,6 @@ body {
     width: 100%;
     justify-content: space-between;
     gap: 10px;
-  }
-  .immersive .local-badge {
-    display: none;
   }
   .immersive .workspace {
     height: auto;
