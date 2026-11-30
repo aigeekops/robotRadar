@@ -94,7 +94,7 @@ body {
 }
 .wechat-follow img {
   display: block;
-  width: min(224px, 100%);
+  max-width: 100%;
   height: auto;
   margin: 0 auto;
 }
@@ -127,6 +127,20 @@ body {
   border-radius: 0;
   overflow: hidden;
   background: #151c23;
+}
+.stage-watermark {
+  position: absolute;
+  right: 24px;
+  bottom: 114px;
+  z-index: 2;
+  color: rgb(221 233 241 / 66%);
+  font-size: 11px;
+  line-height: 16px;
+  text-shadow: 0 1px 4px #05090e;
+  pointer-events: none;
+}
+.stage:fullscreen .stage-watermark {
+  bottom: 16px;
 }
 .immersive .stage::after {
   content: "";
@@ -837,6 +851,14 @@ body {
   }
   .immersive .stage-column {
     height: 480px;
+  }
+  .stage-watermark {
+    right: 12px;
+    bottom: 12px;
+  }
+  .briefing-view .stage:not(:fullscreen) .stage-watermark {
+    position: fixed;
+    bottom: 120px;
   }
   .immersive .viewer,
   .immersive.briefing-view .viewer {

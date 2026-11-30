@@ -54,6 +54,27 @@ jobs:
           npm run build
           python3 scripts/check-pages-build.py "$VITE_BASE_PATH"
           touch dist/.nojekyll
+      - name: Inject analytics into Pages build
+        working-directory: ${{ steps.app.outputs.dir }}
+        env:
+          PAGES_ANALYTICS_HTML: ${{ secrets.PAGES_ANALYTICS_HTML }}
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+
+          snippet = os.environ["PAGES_ANALYTICS_HTML"].strip()
+          if snippet:
+              path = Path("dist/index.html")
+              html = path.read_text(encoding="utf-8")
+              if html.count("</head>") != 1:
+                  raise SystemExit("Expected one closing head tag in dist/index.html")
+              path.write_text(
+                  html.replace("</head>", f"  {snippet}\n  </head>", 1),
+                  encoding="utf-8",
+              )
+              print("Analytics injected into dist/index.html")
+          PYTHON
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ steps.app.outputs.dir }}/dist
