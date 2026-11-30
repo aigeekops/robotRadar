@@ -2,31 +2,214 @@
   "repository": "https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description",
   "commit": "725b59b6de39a26c425632120c89f23c49a36f1e",
   "license": "BSD-3-Clause",
-  "method": "Indexed, simplified preview meshes with creased normals and EXT_meshopt_compression; coordinates in source units.",
+  "method": "Single Meshopt-compressed showroom GLB with a simplified named node per URDF visual mesh, in source coordinates.",
+  "file": "g1-showroom.glb",
+  "sha256": "2bd4ebde30079185daa166da60b4d0f5606b0a5fede8c8af36acde6572de4e76",
   "files": [
     {
-      "file": "torso_link_23dof_rev_1_0.glb",
+      "name": "pelvis_ver0529",
+      "sourceFile": "meshes/pelvis_ver0529.STL",
+      "sourceSha256": "9a249feb95d632aa648cd07757b2ccce6da36723875e7630fa75d66a4ae8f036",
+      "triangles": 4202,
+      "sourceTriangles": 35022,
+      "simplifierErrorMeters": 0.0002860507520381361
+    },
+    {
+      "name": "left_hip_pitch_link",
+      "sourceFile": "meshes/left_hip_pitch_link.STL",
+      "sourceSha256": "4725168105ee768ee31638ef22b53f6be2d7641bfd7cfefe803488d884776fa4",
+      "triangles": 626,
+      "sourceTriangles": 3632,
+      "simplifierErrorMeters": 0.0006950361421331763
+    },
+    {
+      "name": "left_hip_roll_link",
+      "sourceFile": "meshes/left_hip_roll_link.STL",
+      "sourceSha256": "91f25922ee8a7c3152790051bebad17b4d9cd243569c38fe340285ff93a97acf",
+      "triangles": 634,
+      "sourceTriangles": 3842,
+      "simplifierErrorMeters": 0.0006895368569530547
+    },
+    {
+      "name": "left_hip_yaw_link",
+      "sourceFile": "meshes/left_hip_yaw_link.STL",
+      "sourceSha256": "a16d88aa6ddac8083aa7ad55ed317bea44b1fa003d314fba88965b7ed0f3b55b",
+      "triangles": 1042,
+      "sourceTriangles": 5924,
+      "simplifierErrorMeters": 0.0006957782316021621
+    },
+    {
+      "name": "left_knee_link",
+      "sourceFile": "meshes/left_knee_link.STL",
+      "sourceSha256": "8d92b9e3d3a636761150bb8025e32514c4602b91c7028d523ee42b3e632de477",
+      "triangles": 2358,
+      "sourceTriangles": 17096,
+      "simplifierErrorMeters": 0.0006934140110388398
+    },
+    {
+      "name": "left_ankle_pitch_link",
+      "sourceFile": "meshes/left_ankle_pitch_link.STL",
+      "sourceSha256": "d49e3abc6f5b12e532062cd575b87b5ef40cd2a3fc18f54a1ca5bba4f773d51d",
+      "triangles": 278,
+      "sourceTriangles": 1422,
+      "simplifierErrorMeters": 0.000694389920681715
+    },
+    {
+      "name": "left_ankle_roll_link",
+      "sourceFile": "meshes/left_ankle_roll_link.STL",
+      "sourceSha256": "c4092af943141d4d9f74232f3cfa345afc6565f46a077793b8ae0e68b39dc33f",
+      "triangles": 1566,
+      "sourceTriangles": 13066,
+      "simplifierErrorMeters": 0.00041665093158371747
+    },
+    {
+      "name": "right_hip_pitch_link",
+      "sourceFile": "meshes/right_hip_pitch_link.STL",
+      "sourceSha256": "e4f3c99d7f4a7d34eadbef9461fc66e3486cb5442db1ec50c86317d459f1a9c6",
+      "triangles": 606,
+      "sourceTriangles": 3624,
+      "simplifierErrorMeters": 0.0006980689358897507
+    },
+    {
+      "name": "right_hip_roll_link",
+      "sourceFile": "meshes/right_hip_roll_link.STL",
+      "sourceSha256": "4c254ef66a356f492947f360dd931965477b631e3fcc841f91ccc46d945d54f6",
+      "triangles": 630,
+      "sourceTriangles": 3852,
+      "simplifierErrorMeters": 0.0006949036032892764
+    },
+    {
+      "name": "right_hip_yaw_link",
+      "sourceFile": "meshes/right_hip_yaw_link.STL",
+      "sourceSha256": "e479c2936ca2057e9eb2f7dff6c189b7419d7b8484dea0b298cbb36a2a6aa668",
+      "triangles": 1038,
+      "sourceTriangles": 5924,
+      "simplifierErrorMeters": 0.000698210031259805
+    },
+    {
+      "name": "right_knee_link",
+      "sourceFile": "meshes/right_knee_link.STL",
+      "sourceSha256": "63c4008449c9bbe701a6e2b557b7a252e90cf3a5abcf54cee46862b9a69f8ec8",
+      "triangles": 2354,
+      "sourceTriangles": 17044,
+      "simplifierErrorMeters": 0.0006927858339622617
+    },
+    {
+      "name": "right_ankle_pitch_link",
+      "sourceFile": "meshes/right_ankle_pitch_link.STL",
+      "sourceSha256": "15be426539ec1be70246d4d82a168806db64a41301af8b35c197a33348c787a9",
+      "triangles": 284,
+      "sourceTriangles": 1422,
+      "simplifierErrorMeters": 0.0006820826092734933
+    },
+    {
+      "name": "right_ankle_roll_link",
+      "sourceFile": "meshes/right_ankle_roll_link.STL",
+      "sourceSha256": "4b66222ea56653e627711b56d0a8949b4920da5df091da0ceb343f54e884e3a5",
+      "triangles": 1568,
+      "sourceTriangles": 13074,
+      "simplifierErrorMeters": 0.00041668006451800466
+    },
+    {
+      "name": "torso_link_23dof_rev_1_0",
       "sourceFile": "meshes/torso_link_23dof_rev_1_0.STL",
       "sourceSha256": "3cd0d56fde14b73c1623304684805029971c4f84b596f9914e823ca70a107fd2",
-      "sha256": "1881536392b89d69442424791b6a500bf2ac3ee8bfa200175ad299ffa83745f6",
       "triangles": 18777,
       "sourceTriangles": 156507,
       "simplifierErrorMeters": 0.00022958348563406616
     },
     {
-      "file": "left_wrist_roll_rubber_hand.glb",
+      "name": "logo_link",
+      "sourceFile": "meshes/logo_link.STL",
+      "sourceSha256": "8571a0a19bc4916fa55f91449f51d5fdefd751000054865a842449429d5f155b",
+      "triangles": 582,
+      "sourceTriangles": 4866,
+      "simplifierErrorMeters": 0.00033943617017939687
+    },
+    {
+      "name": "head_link",
+      "sourceFile": "meshes/head_link.STL",
+      "sourceSha256": "005fb67fbd3eff94aa8bf4a6e83238174e9f91b6721f7111594322f223724411",
+      "triangles": 2238,
+      "sourceTriangles": 18654,
+      "simplifierErrorMeters": 0.00039448626921512187
+    },
+    {
+      "name": "left_shoulder_pitch_link",
+      "sourceFile": "meshes/left_shoulder_pitch_link.STL",
+      "sourceSha256": "f0d1cfd02fcf0d42f95e678eeca33da3afbcc366ffba5c052847773ec4f31d52",
+      "triangles": 424,
+      "sourceTriangles": 3534,
+      "simplifierErrorMeters": 0.0005965959862805903
+    },
+    {
+      "name": "left_shoulder_roll_link",
+      "sourceFile": "meshes/left_shoulder_roll_link.STL",
+      "sourceSha256": "fb9df21687773522598dc384f1a2945c7519f11cbc8bd372a49170316d6eee88",
+      "triangles": 960,
+      "sourceTriangles": 8004,
+      "simplifierErrorMeters": 0.0006520838942378759
+    },
+    {
+      "name": "left_shoulder_yaw_link",
+      "sourceFile": "meshes/left_shoulder_yaw_link.STL",
+      "sourceSha256": "1aa97e9748e924336567992181f78c7cd0652fd52a4afcca3df6b2ef6f9e712e",
+      "triangles": 788,
+      "sourceTriangles": 4982,
+      "simplifierErrorMeters": 0.0006958901067264378
+    },
+    {
+      "name": "left_elbow_link",
+      "sourceFile": "meshes/left_elbow_link.STL",
+      "sourceSha256": "fa752198accd104d5c4c3a01382e45165b944fbbc5acce085059223324e5bed3",
+      "triangles": 444,
+      "sourceTriangles": 1774,
+      "simplifierErrorMeters": 0.0006974627613089979
+    },
+    {
+      "name": "left_wrist_roll_rubber_hand",
       "sourceFile": "meshes/left_wrist_roll_rubber_hand.STL",
       "sourceSha256": "e81030abd023bd9e4a308ef376d814a2c12d684d8a7670c335bbd5cd7809c909",
-      "sha256": "97fc919bab771cd69b97f7e10a3b107f7dcd18e161842242ded11b5c7461d1ef",
       "triangles": 8362,
       "sourceTriangles": 69696,
       "simplifierErrorMeters": 0.00009010783833218738
     },
     {
-      "file": "right_wrist_roll_rubber_hand.glb",
+      "name": "right_shoulder_pitch_link",
+      "sourceFile": "meshes/right_shoulder_pitch_link.STL",
+      "sourceSha256": "24cdb387e0128dfe602770a81c56cdce3a0181d34d039a11d1aaf8819b7b8c02",
+      "triangles": 424,
+      "sourceTriangles": 3534,
+      "simplifierErrorMeters": 0.0005957697285339236
+    },
+    {
+      "name": "right_shoulder_roll_link",
+      "sourceFile": "meshes/right_shoulder_roll_link.STL",
+      "sourceSha256": "962b97c48f9ce9e8399f45dd9522e0865d19aa9fd299406b2d475a8fc4a53e81",
+      "triangles": 964,
+      "sourceTriangles": 8036,
+      "simplifierErrorMeters": 0.0006535841966979206
+    },
+    {
+      "name": "right_shoulder_yaw_link",
+      "sourceFile": "meshes/right_shoulder_yaw_link.STL",
+      "sourceSha256": "a0b76489271da0c72461a344c9ffb0f0c6e64f019ea5014c1624886c442a2fe5",
+      "triangles": 800,
+      "sourceTriangles": 4998,
+      "simplifierErrorMeters": 0.0006993048009462655
+    },
+    {
+      "name": "right_elbow_link",
+      "sourceFile": "meshes/right_elbow_link.STL",
+      "sourceSha256": "1be925d7aa268bb8fddf5362b9173066890c7d32092c05638608126e59d1e2ab",
+      "triangles": 440,
+      "sourceTriangles": 1774,
+      "simplifierErrorMeters": 0.0006958521553315222
+    },
+    {
+      "name": "right_wrist_roll_rubber_hand",
       "sourceFile": "meshes/right_wrist_roll_rubber_hand.STL",
       "sourceSha256": "0729aff1ac4356f9314de13a46906267642e58bc47f0d8a7f17f6590a6242ccf",
-      "sha256": "7a8d9486e2353e8678f07c502925ac85b026f3b8d0a93462148079393c6d58c6",
       "triangles": 8354,
       "sourceTriangles": 69630,
       "simplifierErrorMeters": 0.00009134185529546812

@@ -1,6 +1,10 @@
 import { loadRobotModel } from "./robotUrdfLoader";
 import { robotMeshCache } from "./meshCache";
-import { g1OverviewPath, loadG1Overview } from "./g1Overview";
+import {
+  g1OverviewMeshName,
+  g1OverviewPath,
+  loadG1Overview,
+} from "./g1Overview";
 import {
   withObjMeshSupport,
   withCompressedMeshSupport,
@@ -435,7 +439,24 @@ export default function RobotViewer(props: Props) {
     );
     const previewManager = new THREE.LoadingManager();
     previewManager.setURLModifier(siteAsset);
-    const overviewLoader = robotMeshCache.wrap(loadG1Overview);
+    let overviewRoot: THREE.Object3D | null = null;
+    const packedOverview = useOverview
+      ? new Promise<THREE.Object3D | null>((resolve) => {
+          robotMeshCache.wrap(loadG1Overview)(
+            g1OverviewPath,
+            previewManager,
+            (group, error) => {
+              if (disposed || error) {
+                robotMeshCache.disposeInstance(group);
+                resolve(null);
+              } else {
+                overviewRoot = group;
+                resolve(group);
+              }
+            },
+          );
+        })
+      : null;
     const loadDetail = () => {
       detailRequested = true;
       for (const [mesh, path] of overviewMeshes) {
@@ -474,22 +495,27 @@ export default function RobotViewer(props: Props) {
         }
         queueMicrotask(finalizeModel);
       };
-      const overviewPath = useOverview ? g1OverviewPath(path) : null;
-      if (!overviewPath) {
+      const meshName = packedOverview ? g1OverviewMeshName(path) : null;
+      if (!packedOverview || !meshName) {
         defaultMeshLoader(path, loadingManager, finish);
         return;
       }
       loadingManager.itemStart(path);
-      overviewLoader(overviewPath, previewManager, (object, error) => {
-        if (disposed) robotMeshCache.disposeInstance(object);
-        else if (!error && object instanceof THREE.Mesh) {
-          overviewMeshes.set(object, path);
-          finish(object);
-        } else {
-          robotMeshCache.disposeInstance(object);
-          defaultMeshLoader(path, loadingManager, finish);
+      void packedOverview.then((group) => {
+        try {
+          if (disposed) return;
+          const mesh = group?.getObjectByName(meshName);
+          if (mesh instanceof THREE.Mesh) {
+            // The cache returned an owned clone of the pack for this viewer.
+            mesh.removeFromParent();
+            overviewMeshes.set(mesh, path);
+            finish(mesh);
+          } else {
+            defaultMeshLoader(path, loadingManager, finish);
+          }
+        } finally {
+          loadingManager.itemEnd(path);
         }
-        loadingManager.itemEnd(path);
       });
     };
     loadRobotModel(
@@ -651,6 +677,7 @@ export default function RobotViewer(props: Props) {
     animate();
     return () => {
       disposed = true;
+      if (overviewRoot) robotMeshCache.disposeInstance(overviewRoot);
       cancelAnimationFrame(frame);
       observer.disconnect();
       cameraTransition.current = null;
