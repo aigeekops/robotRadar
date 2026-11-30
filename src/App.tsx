@@ -927,6 +927,9 @@ export default function App() {
             "Scan with WeChat, or search for “极客行动” in the app.",
           )}
         </p>
+        <p className="wechat-tagline">
+          {t("AI × 机器人 · 开源学习", "AI × Robotics · Open-source learning")}
+        </p>
       </dialog>
       {experience === "build" && robot ? (
         <DeferredFeature key="build" lang={lang}>
