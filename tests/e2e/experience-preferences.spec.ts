@@ -144,6 +144,17 @@ test("reduced motion reaches assembly and driving without skipping assembly conf
   const canvas = page.getByTestId("assembly-canvas");
   await expect(canvas).toHaveAttribute("data-source-mesh-count", "26");
   await expect(canvas).toHaveAttribute("data-reduced-motion", "true");
+  await expect(canvas).toHaveAttribute("data-render-frames", /^[1-9]/);
+  const idleFrames = await canvas.evaluate(async (element) => {
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    const before = element.dataset.renderFrames;
+    for (let i = 0; i < 8; i++) await frame();
+    return [before, element.dataset.renderFrames];
+  });
+  expect(idleFrames[1]).toBe(idleFrames[0]);
   await page.getByTestId("assembly-part-0").click();
   await expect(canvas).toHaveAttribute("data-phase", "confirm");
   await expect(canvas).toHaveAttribute("data-step", "0");

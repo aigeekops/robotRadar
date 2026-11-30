@@ -1,3 +1,4 @@
+import { loadRobotModel } from "./viewer/robotUrdfLoader";
 import { robotMeshCache } from "./viewer/meshCache";
 import {
   withObjMeshSupport,
@@ -260,8 +261,10 @@ export default function ContactGraspExperience({
             m.dispose();
         }
       });
-    loader.load(
+    loadRobotModel(
+      loader,
       siteAsset("/robots/leap_hand/robot.urdf"),
+      () => !disposed,
       (loaded) => {
         if (disposed) {
           disposeObject(loaded);
@@ -280,7 +283,6 @@ export default function ContactGraspExperience({
         });
         scene.add(robot);
       },
-      undefined,
       failVisual,
     );
     const resize = () => {
