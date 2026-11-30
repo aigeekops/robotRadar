@@ -1,19 +1,22 @@
-import { Group, Mesh, MeshPhongMaterial } from "three";
+import { Group, Mesh } from "three";
 import type { UrdfMeshLoader } from "./urdfMeshLoader";
-import overviewParts from "./g1OverviewAssets.json";
 
-export function g1OverviewPath(path: string) {
+export const g1OverviewPath = "/robots/g1/overview/g1-showroom.glb";
+
+export function g1OverviewMeshName(path: string) {
   const url = new URL(path, location.href);
-  const part = /^\/robots\/g1\/meshes\/([^/]+)\.STL$/.exec(url.pathname)?.[1];
-  return url.origin === location.origin && part && overviewParts.includes(part)
-    ? `/robots/g1/overview/${part}.glb`
-    : null;
+  if (url.origin !== location.origin) return null;
+  return (
+    /^\/robots\/g1\/meshes\/([a-z0-9_]+)\.STL$/.exec(url.pathname)?.[1] ?? null
+  );
 }
 
 export const loadG1Overview: UrdfMeshLoader = (path, manager, done) => {
   const read = async () => {
     const [bytes, { GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
-      fetch(manager.resolveURL(path)).then((response) => {
+      fetch(manager.resolveURL(path), {
+        signal: AbortSignal.timeout?.(30_000),
+      }).then((response) => {
         if (!response.ok) throw new Error(`Overview mesh unavailable: ${path}`);
         return response.arrayBuffer();
       }),
@@ -23,14 +26,16 @@ export const loadG1Overview: UrdfMeshLoader = (path, manager, done) => {
     const gltf = await new GLTFLoader(manager)
       .setMeshoptDecoder(MeshoptDecoder)
       .parseAsync(bytes, "");
-    const mesh = gltf.scene.children[0];
-    if (!(mesh instanceof Mesh))
-      throw new Error(`Invalid overview mesh: ${path}`);
-    mesh.material.dispose();
-    return new Mesh(mesh.geometry, new MeshPhongMaterial());
+    const group = gltf.scene;
+    if (
+      !group.children.length ||
+      group.children.some((mesh) => !(mesh instanceof Mesh))
+    )
+      throw new Error(`Invalid G1 showroom bundle: ${path}`);
+    return group;
   };
   void read().then(
-    (mesh) => done(mesh),
+    (group) => done(group),
     (error) => done(new Group(), error),
   );
 };
