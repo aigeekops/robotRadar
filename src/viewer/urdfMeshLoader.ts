@@ -9,6 +9,7 @@ import {
 } from "three";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import type URDFLoader from "urdf-loader";
+import { downloadMeshSidecar } from "./meshDownload";
 
 export type UrdfMeshLoader = URDFLoader["loadMeshCb"];
 export type ObjTextReader = (
@@ -152,23 +153,7 @@ export function withCompressedMeshSupport(
     void (async () => {
       let object: Object3D;
       try {
-        const response = await fetch(`${url}.gz`, {
-          signal: AbortSignal.timeout(60000),
-        });
-        if (!response.ok || !response.body)
-          throw new Error("Compressed mesh unavailable");
-        // Some servers mark .gz with Content-Encoding:gzip and the browser
-        // has already decoded it; never decompress those bytes a second time.
-        const wire = await response.arrayBuffer();
-        const magic = new Uint8Array(wire, 0, Math.min(2, wire.byteLength));
-        const buffer =
-          magic[0] === 0x1f && magic[1] === 0x8b
-            ? await new Response(
-                new Blob([wire])
-                  .stream()
-                  .pipeThrough(new DecompressionStream("gzip")),
-              ).arrayBuffer()
-            : wire;
+        const buffer = await downloadMeshSidecar(`${url}.gz`);
         if (extension === "stl") {
           const { STLLoader } =
             await import("three/examples/jsm/loaders/STLLoader.js");
@@ -184,7 +169,17 @@ export function withCompressedMeshSupport(
             url.slice(0, url.lastIndexOf("/") + 1),
           )!.scene;
         } else object = parseUrdfObj(new TextDecoder().decode(buffer));
-      } catch {
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "TimeoutError") {
+          // Two stalled transfers are a connection failure. Let the viewer's
+          // retry control recover without starting a much larger raw download.
+          try {
+            done(new Group(), error);
+          } finally {
+            manager.itemEnd(url);
+          }
+          return;
+        }
         // Do not poison the manager on sidecar failure. The original loader owns
         // final error reporting and callers keep their normal retry controls.
         try {
