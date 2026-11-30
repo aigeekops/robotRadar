@@ -1354,6 +1354,7 @@ export default function App() {
                         </span>
                       </div>
                     )}
+                    <span className="stage-watermark">微信公众号 极客行动</span>
                     <div className="axis">
                       <b>Z</b>
                       <span>Y</span>
