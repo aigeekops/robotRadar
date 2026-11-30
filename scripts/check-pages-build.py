@@ -28,6 +28,11 @@ models = json.loads((DIST / "robots/manifest.json").read_text())
 meshes = 0
 checked_sidecars = set()
 for model in models:
+    for width in (256, 640):
+        preview = DIST / "previews" / f"{model['id']}-{width}.webp"
+        with preview.open("rb") as image:
+            header = image.read(12)
+        assert header[:4] == b"RIFF" and header[8:] == b"WEBP", preview
     folder = DIST / "robots" / model["id"]
     root = ET.parse(folder / "robot.urdf").getroot()
     for mesh in root.findall(".//mesh"):
@@ -41,6 +46,16 @@ for model in models:
                 assert hashlib.sha256(compressed.read()).digest() == hashlib.sha256(asset.read_bytes()).digest(), f"Compressed mesh differs from source: {asset}"
             checked_sidecars.add(asset)
         meshes += 1
+g1 = DIST / "robots" / "g1"
+overview = json.loads((g1 / "overview" / "provenance.json").read_text())
+expected = json.loads((ROOT / "src/viewer/g1OverviewAssets.json").read_text())
+assert {item["file"] for item in overview["files"]} == {part + ".glb" for part in expected}
+for item in overview["files"]:
+    variant = (g1 / "overview" / item["file"]).read_bytes()
+    assert variant[:4] == b"glTF" and hashlib.sha256(variant).hexdigest() == item["sha256"]
+    original = (g1 / item["sourceFile"]).read_bytes()
+    assert hashlib.sha256(original).hexdigest() == item["sourceSha256"]
+
 # Validate the files actually loaded by the browser, not an empty legacy directory.
 for relative in (
     "vendor/mujoco/mujoco.js",

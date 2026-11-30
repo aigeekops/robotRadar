@@ -152,7 +152,7 @@ test("link evidence parent-child navigation and related lessons remain model-spe
   }
 });
 
-test("link evidence treats missing and invalid values as unknown and recovers from fetch failure", async ({
+test("link evidence reuses the pinned URDF, treats invalid values as unknown and recovers from an initial fetch failure", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -171,17 +171,25 @@ test("link evidence treats missing and invalid values as unknown and recovers fr
     await page.request.get("/robots/g1/robot.urdf")
   ).text();
   const name = await page.locator(".part-row strong").first().innerText();
-  await page.route("**/robots/g1/robot.urdf", (route) =>
-    route.fulfill({ status: 503, body: "unavailable" }),
-  );
+  const urdf = "**/robots/g1/robot.urdf";
+  let blocked = 0;
+  await page.route(urdf, (route) => {
+    blocked++;
+    return route.fulfill({ status: 503, body: "unavailable" });
+  });
   await selectLink(page, name);
-  await expect(page.getByTestId("evidence-error")).toContainText(
-    "未以零值替代",
-  );
-  await expect(page.getByTestId("evidence-mass")).toHaveCount(0);
-  await page.unroute("**/robots/g1/robot.urdf");
-  await ready(page, "g1");
-  await page.route("**/robots/g1/robot.urdf", (route) =>
+  await expect(page.getByTestId("evidence-mass")).not.toContainText("未知");
+  expect(blocked).toBe(0);
+
+  await page.goto("/?robot=g1&mode=parts&lang=zh");
+  await expect(page.locator(".viewer-status")).toContainText("模型加载失败");
+  await page.unroute(urdf);
+  await page.locator(".reload-model").click();
+  await expect(page.locator(".viewer-status")).toHaveCount(0);
+  await selectLink(page, name);
+  await expect(page.getByTestId("evidence-mass")).not.toContainText("未知");
+
+  await page.route(urdf, (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/xml",
@@ -191,9 +199,10 @@ test("link evidence treats missing and invalid values as unknown and recovers fr
       ),
     }),
   );
+  await ready(page, "g1");
   await selectLink(page, name);
   await expect(page.getByTestId("evidence-mass")).toContainText("未知");
-  await page.unroute("**/robots/g1/robot.urdf");
+  await page.unroute(urdf);
   await ready(page, "g1");
   await selectLink(page, name);
   await expect(page.getByTestId("evidence-mass")).not.toContainText("未知");

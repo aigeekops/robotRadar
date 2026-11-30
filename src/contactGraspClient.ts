@@ -63,7 +63,12 @@ export function createContactGraspClient(
         action === "init" ? 60000 : 5000,
       );
       pending.set(id, { resolve, reject, timer });
-      worker.postMessage({ id, action, base: siteBaseUrl() });
+      worker.postMessage({
+        id,
+        action,
+        base: siteBaseUrl(),
+        sidecars: import.meta.env.PROD,
+      });
     });
   return { command, dispose };
 }

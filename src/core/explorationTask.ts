@@ -1,5 +1,5 @@
 import type { ModelInfo, RobotEntry } from "../types";
-import { parsePartEvidence } from "./partEvidence";
+import { parsePartEvidence, type RobotEvidence } from "./partEvidence";
 import { experimentJoints } from "./experimentTemplate";
 export const EXPLORATION_TASK_VERSION = 1;
 export type ExplorationTask = {
@@ -33,12 +33,12 @@ export type TaskSession = {
 export function createExplorationTask(
   robot: RobotEntry,
   info: ModelInfo,
-  xml: string,
+  urdf: string | RobotEvidence,
   digest: string,
 ): ExplorationTask {
   if (!robot.sourceCommit || !/^([a-f0-9]{64})$/i.test(digest))
     throw Error("Pinned source identity unavailable");
-  const source = parsePartEvidence(xml),
+  const source = typeof urdf === "string" ? parsePartEvidence(urdf) : urdf,
     names = Object.keys(source.links);
   if (
     new Set(info.parts).size !== names.length ||

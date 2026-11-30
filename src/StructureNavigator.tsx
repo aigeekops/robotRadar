@@ -19,7 +19,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { parsePartEvidence } from "./core/partEvidence";
+import { readRobotSource } from "./robotSource";
 import {
   buildStructureTree,
   searchStructureTree,
@@ -78,16 +78,12 @@ export default function StructureNavigator({
     setState({ url: robot.urdfUrl });
     setQuery("");
     setExpanded(new Set());
-    fetch(siteAsset(robot.urdfUrl), { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw Error("Source unavailable");
-        const tree = buildStructureTree(
-          parsePartEvidence(await response.text()),
-        );
-        if (!controller.signal.aborted) {
-          setState({ url: robot.urdfUrl, tree });
-          setExpanded(new Set(tree.roots));
-        }
+    readRobotSource(robot.urdfUrl)
+      .then((source) => {
+        if (controller.signal.aborted) return;
+        const tree = buildStructureTree(source.evidence);
+        setState({ url: robot.urdfUrl, tree });
+        setExpanded(new Set(tree.roots));
       })
       .catch(() => {
         if (!controller.signal.aborted)
