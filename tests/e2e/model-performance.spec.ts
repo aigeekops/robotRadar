@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
 
+const g1Pack = "/robots/g1/overview/g1-showroom.glb";
+const originals = (requests: string[]) =>
+  requests.filter((path) =>
+    /\/robots\/g1\/meshes\/.*\.stl(\.gz)?$/i.test(path),
+  );
+
 test("showroom loads visible WebP thumbnails and upgrades the G1 without replacing its viewer", async ({
   page,
 }) => {
@@ -12,15 +18,24 @@ test("showroom loads visible WebP thumbnails and upgrades the G1 without replaci
   const viewer = page.locator(".viewer[data-mesh-detail]");
   await expect(viewer).toHaveAttribute("data-mesh-detail", "overview");
   await expect(viewer).toHaveAttribute("data-render-frames", /^[1-9]/);
+  await expect(viewer).toHaveAttribute("data-model-bounds", /"meshCount":26/);
   const thumbs = page.locator(".fleet-thumbnail");
   await expect(thumbs.first()).toHaveJSProperty("naturalWidth", 256);
   expect(await thumbs.last().getAttribute("src")).toBeNull();
   expect(
     requests.filter((path) => path.endsWith("/g1/robot.urdf")),
   ).toHaveLength(1);
-  expect(
-    requests.filter((path) => /\/g1\/overview\/.*\.glb$/.test(path)),
-  ).toHaveLength(3);
+  expect(requests.filter((path) => path.endsWith(g1Pack))).toHaveLength(1);
+  expect(originals(requests)).toHaveLength(0);
+  const initiators = await page.evaluate(
+    (path) =>
+      performance
+        .getEntriesByType("resource")
+        .filter((entry) => entry.name.endsWith(path))
+        .map((entry) => (entry as PerformanceResourceTiming).initiatorType),
+    g1Pack,
+  );
+  expect(initiators).toEqual(["link"]);
   expect(
     requests.filter(
       (path) => path.startsWith("/previews/") && path.endsWith(".png"),
@@ -35,15 +50,16 @@ test("showroom loads visible WebP thumbnails and upgrades the G1 without replaci
     .click();
   await expect(viewer).toHaveAttribute("data-mesh-detail", "full");
   expect(await canvas!.evaluate((element) => element.isConnected)).toBe(true);
+  expect(originals(requests)).toHaveLength(26);
   expect(
     requests.filter((path) => path.endsWith("/g1/robot.urdf")),
   ).toHaveLength(1);
 });
 
-test("G1 showroom falls back to the source when an overview mesh is unavailable", async ({
+test("G1 showroom falls back to the source when the packed model is unavailable", async ({
   page,
 }) => {
-  await page.route("**/g1/overview/*.glb", (route) =>
+  await page.route(`**${g1Pack}`, (route) =>
     route.fulfill({ status: 404, body: "missing" }),
   );
   await page.goto("/");
@@ -51,15 +67,21 @@ test("G1 showroom falls back to the source when an overview mesh is unavailable"
     "data-mesh-detail",
     "full",
   );
+  await expect(page.locator(".viewer")).toHaveAttribute(
+    "data-model-bounds",
+    /"meshCount":26/,
+  );
   await expect(page.locator(".viewer-status")).toHaveCount(0);
 });
 
 test("parsed mesh cache survives explicit reload without new mesh requests and keeps source bounds", async ({
   page,
 }) => {
-  let meshRequests = 0;
+  let meshRequests = 0,
+    packRequests = 0;
   page.on("request", (r) => {
     if (/\.(stl|dae|obj)(\.gz)?(?:\?|$)/i.test(r.url())) meshRequests++;
+    if (new URL(r.url()).pathname.endsWith(g1Pack)) packRequests++;
   });
   await page.goto("/?robot=g1&lang=zh");
   await expect(page.locator(".viewer")).toHaveAttribute(
@@ -67,6 +89,7 @@ test("parsed mesh cache survives explicit reload without new mesh requests and k
     /meshCount/,
   );
   await expect(page.locator(".viewer-status")).toHaveCount(0);
+  expect(packRequests).toBe(0);
   const viewer = page.locator(".viewer"),
     before = JSON.parse((await viewer.getAttribute("data-mesh-cache"))!);
   const bounds = await viewer.getAttribute("data-model-bounds");
