@@ -1,0 +1,66 @@
+{
+  "repository": "https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2_description",
+  "commit": "725b59b6de39a26c425632120c89f23c49a36f1e",
+  "license": "BSD-3-Clause",
+  "method": "Meshopt showroom preview of seven DAE visuals. Each material group is simplified in source coordinates with authored normals.",
+  "file": "go2-showroom.glb",
+  "sha256": "508c6b858c818b5f6081adb9aec38b86b85aaa63b603b65ed6e15f274ebca176",
+  "files": [
+    {
+      "name": "base",
+      "sourceFile": "dae/base.dae",
+      "sourceSha256": "e52bebbb5c7ff1f6aedee620c9b5b349f6e965360ecc63a9bb743eeff2d0be64",
+      "triangles": 12276,
+      "sourceTriangles": 77928,
+      "simplifierErrorMeters": 0.0006968972738832235
+    },
+    {
+      "name": "hip",
+      "sourceFile": "dae/hip.dae",
+      "sourceSha256": "8735e10617afe252cef0844c1d139d15bc6d4c653660d742fea9fe05c2704d8f",
+      "triangles": 4893,
+      "sourceTriangles": 37040,
+      "simplifierErrorMeters": 0.0006905302288942039
+    },
+    {
+      "name": "thigh",
+      "sourceFile": "dae/thigh.dae",
+      "sourceSha256": "a622381ae308897ff143b8bbf02f075457c342b22984205040424a5a983246fa",
+      "triangles": 3615,
+      "sourceTriangles": 30134,
+      "simplifierErrorMeters": 0.0006325658177956939
+    },
+    {
+      "name": "calf",
+      "sourceFile": "dae/calf.dae",
+      "sourceSha256": "29872fa1a435b92bc2b395fdfa7f0aee26101db3c494681896bd4ef24ee7883c",
+      "triangles": 1256,
+      "sourceTriangles": 8602,
+      "simplifierErrorMeters": 0.0006860906723886728
+    },
+    {
+      "name": "foot",
+      "sourceFile": "dae/foot.dae",
+      "sourceSha256": "ffbd95fd641866ce9bd277aa249b92dafc9148d70131fa2c52709a35ce5b710b",
+      "triangles": 4404,
+      "sourceTriangles": 4404,
+      "simplifierErrorMeters": 0
+    },
+    {
+      "name": "thigh_mirror",
+      "sourceFile": "dae/thigh_mirror.dae",
+      "sourceSha256": "c7bae0b0565c2aa4b7cc15a538d795e9153e0f10c821cc18429e92693172bdc6",
+      "triangles": 3613,
+      "sourceTriangles": 30126,
+      "simplifierErrorMeters": 0.0006323219859041274
+    },
+    {
+      "name": "calf_mirror",
+      "sourceFile": "dae/calf_mirror.dae",
+      "sourceSha256": "79c66be7ed06760bd5001c067a1fb0ac517f639d8b1a5f89be471903b3f359e1",
+      "triangles": 1260,
+      "sourceTriangles": 8602,
+      "simplifierErrorMeters": 0.0006750650936737657
+    }
+  ]
+}

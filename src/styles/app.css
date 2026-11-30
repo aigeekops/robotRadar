@@ -385,6 +385,26 @@ button:disabled {
   gap: 14px;
   font-size: 13px;
 }
+.viewer-detail-status {
+  position: absolute;
+  z-index: 1;
+  bottom: 114px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 4px;
+  padding: 5px 9px;
+  background: #171d23e8;
+  color: #e7eced;
+  font-size: 12px;
+  pointer-events: none;
+}
+.viewer-detail-status button {
+  margin-left: 8px;
+  color: inherit;
+  text-decoration: underline;
+  pointer-events: auto;
+}
 .viewer-status small {
   font-size: 10px;
   max-width: 80%;

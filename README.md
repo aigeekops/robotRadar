@@ -20,7 +20,7 @@ npm run preview
 
 构建输出为 `dist/`，须通过 HTTP 服务访问，不使用 `file://`。
 
-更换 PNG 预览图后，用安装了 Pillow 的 Python 运行 `python3 scripts/generate-previews.py`，生成机型条和档案页使用的 WebP。运行 `node scripts/generate-g1-overview.mjs` 可用固定版本的 STL 重新生成 G1 展厅预加载的 GLB 和校验记录。
+更换 PNG 预览图后，用安装了 Pillow 的 Python 运行 `python3 scripts/generate-previews.py`，生成机型条和档案页使用的 WebP。运行 `node scripts/generate-g1-overview.mjs` 可用固定版本的 STL 重新生成 G1 展厅预加载的 GLB 和校验记录。Go2 的对应命令为 `npx tsx scripts/generate-go2-overview.mjs`。展厅先显示可旋转的预览，放大或进入部件工作区后会在同一画布加载原始模型。
 GitHub Pages 自动构建部署见下文。
 
 ## 功能

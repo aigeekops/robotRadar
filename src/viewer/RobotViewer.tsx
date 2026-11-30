@@ -1,10 +1,10 @@
 import { loadRobotModel } from "./robotUrdfLoader";
 import { robotMeshCache } from "./meshCache";
 import {
-  g1OverviewMeshName,
-  g1OverviewPath,
-  loadG1Overview,
-} from "./g1Overview";
+  showroomMeshName,
+  showroomModel,
+  loadShowroomOverview,
+} from "./showroomOverview";
 import {
   withObjMeshSupport,
   withCompressedMeshSupport,
@@ -241,6 +241,10 @@ export default function RobotViewer(props: Props) {
     "loading",
   );
   const [detail, setDetail] = useState("");
+  const [detailStatus, setDetailStatus] = useState<
+    "idle" | "loading" | "error"
+  >("idle");
+  const retryDetail = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!host.current || !props.url) return;
     const element = host.current;
@@ -322,9 +326,12 @@ export default function RobotViewer(props: Props) {
     observer.observe(element);
     const manager = new THREE.LoadingManager();
     manager.setURLModifier(siteAsset);
-    const useOverview =
-      callbacks.current.overview &&
-      /\/g1\/robot\.urdf(?:[?#]|$)/.test(props.url);
+    const model = showroomModel(props.url);
+    const overviewModel =
+      callbacks.current.overview ||
+      (callbacks.current.overview === false && model === "go2")
+        ? model
+        : undefined;
     const overviewMeshes = new Map<THREE.Mesh, string>();
     let detailRequested = false;
     let failed = false;
@@ -425,6 +432,7 @@ export default function RobotViewer(props: Props) {
     manager.onLoad = finalizeModel;
     setStatus("loading");
     setDetail("");
+    setDetailStatus("idle");
     runtime.current = null;
     const loader = new URDFLoader(manager);
     // Imported URDF files use root-relative mesh URLs; avoid prefixing their directory twice.
@@ -440,10 +448,10 @@ export default function RobotViewer(props: Props) {
     const previewManager = new THREE.LoadingManager();
     previewManager.setURLModifier(siteAsset);
     let overviewRoot: THREE.Object3D | null = null;
-    const packedOverview = useOverview
+    const packedOverview = overviewModel
       ? new Promise<THREE.Object3D | null>((resolve) => {
-          robotMeshCache.wrap(loadG1Overview)(
-            g1OverviewPath,
+          robotMeshCache.wrap(loadShowroomOverview)(
+            `/robots/${overviewModel}/overview/${overviewModel}-showroom.glb`,
             previewManager,
             (group, error) => {
               if (disposed || error) {
@@ -457,26 +465,39 @@ export default function RobotViewer(props: Props) {
           );
         })
       : null;
+    let pendingDetails = 0;
     const loadDetail = () => {
+      if (pendingDetails || !overviewMeshes.size) return;
+      pendingDetails = overviewMeshes.size;
       detailRequested = true;
+      setDetailStatus("loading");
       for (const [mesh, path] of overviewMeshes) {
         defaultMeshLoader(path, previewManager, (original, error) => {
-          if (disposed || error || !(original instanceof THREE.Mesh)) {
+          const source =
+            original instanceof THREE.Mesh
+              ? original
+              : original.getObjectByProperty("isMesh", true);
+          if (disposed || error || !(source instanceof THREE.Mesh)) {
             robotMeshCache.disposeInstance(original);
-            return;
+          } else {
+            mesh.geometry.dispose();
+            mesh.geometry = source.geometry;
+            for (const material of Array.isArray(source.material)
+              ? source.material
+              : [source.material])
+              material.dispose();
+            overviewMeshes.delete(mesh);
+            invalidate();
           }
-          mesh.geometry.dispose();
-          mesh.geometry = original.geometry;
-          for (const material of Array.isArray(original.material)
-            ? original.material
-            : [original.material])
-            material.dispose();
-          overviewMeshes.delete(mesh);
-          if (!overviewMeshes.size) element.dataset.meshDetail = "full";
-          invalidate();
+          pendingDetails--;
+          if (pendingDetails === 0 && !disposed) {
+            if (!overviewMeshes.size) element.dataset.meshDetail = "full";
+            setDetailStatus(overviewMeshes.size ? "error" : "idle");
+          }
         });
       }
     };
+    retryDetail.current = loadDetail;
     loader.loadMeshCb = (path, loadingManager, done) => {
       pendingMeshes += 1;
       const finish = (object: THREE.Object3D, error?: Error) => {
@@ -495,7 +516,9 @@ export default function RobotViewer(props: Props) {
         }
         queueMicrotask(finalizeModel);
       };
-      const meshName = packedOverview ? g1OverviewMeshName(path) : null;
+      const meshName = overviewModel
+        ? showroomMeshName(overviewModel, path)
+        : null;
       if (!packedOverview || !meshName) {
         defaultMeshLoader(path, loadingManager, finish);
         return;
@@ -504,12 +527,18 @@ export default function RobotViewer(props: Props) {
       void packedOverview.then((group) => {
         try {
           if (disposed) return;
-          const mesh = group?.getObjectByName(meshName);
-          if (mesh instanceof THREE.Mesh) {
-            // The cache returned an owned clone of the pack for this viewer.
-            mesh.removeFromParent();
+          const template = group?.getObjectByName(meshName);
+          if (template instanceof THREE.Mesh) {
+            // Go2 reuses seven source visuals on seventeen links. Keep each
+            // instance independent and its DAE child transform inside a group.
+            const mesh =
+              overviewModel === "go2"
+                ? robotMeshCache.cloneInstance(template)
+                : template.removeFromParent();
             overviewMeshes.set(mesh, path);
-            finish(mesh);
+            finish(
+              overviewModel === "go2" ? new THREE.Group().add(mesh) : mesh,
+            );
           } else {
             defaultMeshLoader(path, loadingManager, finish);
           }
@@ -635,6 +664,7 @@ export default function RobotViewer(props: Props) {
         controls.update();
         if (
           finalized &&
+          renderedFrames > 0 &&
           !detailRequested &&
           overviewMeshes.size &&
           runtime.current &&
@@ -677,6 +707,7 @@ export default function RobotViewer(props: Props) {
     animate();
     return () => {
       disposed = true;
+      retryDetail.current = null;
       if (overviewRoot) robotMeshCache.disposeInstance(overviewRoot);
       cancelAnimationFrame(frame);
       observer.disconnect();
@@ -1122,6 +1153,22 @@ export default function RobotViewer(props: Props) {
   }, [props.view, props.viewToken, status]);
   return (
     <div className="viewer" ref={host}>
+      {status === "ready" && detailStatus !== "idle" && (
+        <div className="viewer-detail-status" role="status">
+          {detailStatus === "loading"
+            ? props.lang === "zh"
+              ? "正在加载精细模型，可继续旋转"
+              : "Loading detail. You can keep rotating."
+            : props.lang === "zh"
+              ? "精细模型加载失败"
+              : "Model detail failed to load"}
+          {detailStatus === "error" && (
+            <button type="button" onClick={() => retryDetail.current?.()}>
+              {props.lang === "zh" ? "重试" : "Retry"}
+            </button>
+          )}
+        </div>
+      )}
       {props.explode > 0 && status === "ready" && (
         <div
           style={{

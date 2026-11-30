@@ -67,7 +67,7 @@ export function createMeshCache(maxBytes = 96 * 1024 * 1024, maxEntries = 128) {
     });
     return total;
   };
-  const clone = (template: Object3D) => {
+  const clone = <T extends Object3D>(template: T): T => {
     const root = template.clone(true);
     const geometries = new Map<BufferGeometry, BufferGeometry>(),
       materials = new Map<Material, Material>(),
@@ -104,6 +104,7 @@ export function createMeshCache(maxBytes = 96 * 1024 * 1024, maxEntries = 128) {
     return root;
   };
   return {
+    cloneInstance: clone,
     disposeInstance: dispose,
     stats: () => ({
       entries: retained.size,

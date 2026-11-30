@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 
 const g1Pack = "/robots/g1/overview/g1-showroom.glb";
+const go2Pack = "/robots/go2/overview/go2-showroom.glb";
+const go2Source = /\/go2\/dae\/[^/]+\.dae(?:\.gz)?$/;
 const originals = (requests: string[]) =>
   requests.filter((path) =>
     /\/robots\/g1\/meshes\/.*\.stl(\.gz)?$/i.test(path),
@@ -56,22 +58,85 @@ test("showroom loads visible WebP thumbnails and upgrades the G1 without replaci
   ).toHaveLength(1);
 });
 
-test("G1 showroom falls back to the source when the packed model is unavailable", async ({
+for (const [id, pack, count] of [
+  ["g1", g1Pack, 26],
+  ["go2", go2Pack, 17],
+] as const) {
+  test(`${id} showroom falls back to the source when its preview is unavailable`, async ({
+    page,
+  }) => {
+    await page.route(`**${pack}`, (route) =>
+      route.fulfill({ status: 404, body: "missing" }),
+    );
+    await page.goto(`/?robot=${id}&showroom=1`);
+    const viewer = page.locator(".viewer");
+    await expect(viewer).toHaveAttribute("data-mesh-detail", "full");
+    await expect(viewer).toHaveAttribute(
+      "data-model-bounds",
+      new RegExp(`"meshCount":${count}`),
+    );
+    await expect(page.locator(".viewer-status")).toHaveCount(0);
+  });
+}
+
+test("Go2 shows seventeen link visuals from one preview and promotes all seven sources on the same canvas", async ({
   page,
 }) => {
-  await page.route(`**${g1Pack}`, (route) =>
-    route.fulfill({ status: 404, body: "missing" }),
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(new URL(r.url()).pathname));
+  await page.goto("/?robot=go2&showroom=1&lang=zh");
+  const viewer = page.locator(".viewer");
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "overview");
+  await expect(viewer).toHaveAttribute("data-render-frames", /^[1-9]/);
+  const bounds = JSON.parse((await viewer.getAttribute("data-model-bounds"))!);
+  expect(bounds.meshCount).toBe(17);
+  // Source bounds in metres; allow 1 mm for the showroom simplification.
+  [0.573825, 0.537749, 0.324026].forEach((value, i) =>
+    expect(Math.abs(bounds.size[i] - value)).toBeLessThan(0.001),
   );
-  await page.goto("/");
-  await expect(page.locator(".viewer")).toHaveAttribute(
-    "data-mesh-detail",
-    "full",
+  expect(requests.filter((path) => path.endsWith(go2Pack))).toHaveLength(1);
+  expect(requests.filter((path) => go2Source.test(path))).toHaveLength(0);
+  const canvas = await viewer.locator("canvas").elementHandle();
+  await page
+    .getByRole("button", { name: "探索部件与系统", exact: true })
+    .click();
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "full");
+  expect(await canvas!.evaluate((element) => element.isConnected)).toBe(true);
+  expect(requests.filter((path) => go2Source.test(path))).toHaveLength(7);
+});
+
+test("zooming into Go2 in the showroom upgrades the visible model", async ({
+  page,
+}) => {
+  await page.goto("/?robot=go2&showroom=1");
+  const viewer = page.locator(".viewer");
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "overview");
+  const canvas = viewer.locator("canvas");
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.5);
+  await page.mouse.wheel(0, -1600);
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "full");
+  await expect(page.locator(".hero-briefing")).toBeVisible();
+});
+
+test("Go2 can recover model detail while its workbench preview stays interactive", async ({
+  page,
+}) => {
+  await page.route(go2Source, (route) =>
+    route.fulfill({ status: 503, body: "temporarily unavailable" }),
   );
-  await expect(page.locator(".viewer")).toHaveAttribute(
-    "data-model-bounds",
-    /"meshCount":26/,
-  );
-  await expect(page.locator(".viewer-status")).toHaveCount(0);
+  await page.goto("/?robot=go2&mode=parts&lang=zh");
+  const viewer = page.locator(".viewer");
+  await expect(viewer).toHaveAttribute("data-render-frames", /^[1-9]/);
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "overview");
+  const canvas = await viewer.locator("canvas").elementHandle();
+  const retry = viewer.getByRole("button", { name: "重试", exact: true });
+  await expect(retry).toBeVisible();
+  await page.unroute(go2Source);
+  await retry.click();
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "full");
+  expect(await canvas!.evaluate((element) => element.isConnected)).toBe(true);
+  await expect(retry).toHaveCount(0);
 });
 
 test("parsed mesh cache survives explicit reload without new mesh requests and keeps source bounds", async ({
@@ -114,6 +179,10 @@ test("missing compressed sidecars fall back to the source without hiding a real 
     route.fulfill({ status: 404, body: "missing" }),
   );
   await page.goto("/?robot=go2&lang=zh");
+  await expect(page.locator(".viewer")).toHaveAttribute(
+    "data-mesh-detail",
+    "full",
+  );
   await expect(page.locator(".viewer")).toHaveAttribute(
     "data-model-bounds",
     /meshCount/,

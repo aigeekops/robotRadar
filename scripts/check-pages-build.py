@@ -47,29 +47,34 @@ for model in models:
                 assert hashlib.sha256(compressed.read()).digest() == hashlib.sha256(asset.read_bytes()).digest(), f"Compressed mesh differs from source: {asset}"
             checked_sidecars.add(asset)
         meshes += 1
-g1 = DIST / "robots" / "g1"
-overview = json.loads((g1 / "overview" / "provenance.json").read_text())
-pack = g1 / "overview" / overview["file"]
-packed_bytes = pack.read_bytes()
-assert pack.name == "g1-showroom.glb" and packed_bytes[:4] == b"glTF"
-assert hashlib.sha256(packed_bytes).hexdigest() == overview["sha256"]
-json_length, chunk_type = struct.unpack_from("<I4s", packed_bytes, 12)
-assert chunk_type == b"JSON"
-gltf = json.loads(packed_bytes[20:20 + json_length])
-assert "EXT_meshopt_compression" in gltf["extensionsRequired"]
-visuals = ET.parse(g1 / "robot.urdf").findall(".//visual/geometry/mesh")
-expected = {Path(mesh.attrib["filename"]).stem for mesh in visuals}
-nodes = [gltf["nodes"][i] for i in gltf["scenes"][0]["nodes"]]
-assert len(nodes) == len(visuals) == len(expected)
-packed_nodes = {node["name"]: node["mesh"] for node in nodes}
-assert set(packed_nodes) == expected == {item["name"] for item in overview["files"]}
-for item in overview["files"]:
-    original = (g1 / item["sourceFile"]).read_bytes()
-    assert hashlib.sha256(original).hexdigest() == item["sourceSha256"]
-    indices = gltf["meshes"][packed_nodes[item["name"]]]["primitives"][0]["indices"]
-    assert gltf["accessors"][indices]["count"] == item["triangles"] * 3
-    assert 0 < item["triangles"] <= item["sourceTriangles"]
-    assert 0 <= item["simplifierErrorMeters"] <= 0.0007
+
+for identifier in ("g1", "go2"):
+    folder = DIST / "robots" / identifier
+    overview = json.loads((folder / "overview" / "provenance.json").read_text())
+    pack = folder / "overview" / overview["file"]
+    packed_bytes = pack.read_bytes()
+    assert pack.name == f"{identifier}-showroom.glb" and packed_bytes[:4] == b"glTF"
+    assert hashlib.sha256(packed_bytes).hexdigest() == overview["sha256"]
+    json_length, chunk_type = struct.unpack_from("<I4s", packed_bytes, 12)
+    assert chunk_type == b"JSON"
+    gltf = json.loads(packed_bytes[20:20 + json_length])
+    assert "EXT_meshopt_compression" in gltf["extensionsRequired"]
+    visuals = ET.parse(folder / "robot.urdf").findall(".//visual/geometry/mesh")
+    expected = {Path(mesh.attrib["filename"]).stem for mesh in visuals}
+    nodes = [gltf["nodes"][i] for i in gltf["scenes"][0]["nodes"]]
+    assert len(nodes) == len(expected) == len(overview["files"])
+    if identifier == "g1":
+        assert len(expected) == len(visuals)
+    packed_nodes = {node["name"]: node["mesh"] for node in nodes}
+    assert set(packed_nodes) == expected == {item["name"] for item in overview["files"]}
+    for item in overview["files"]:
+        original = (folder / item["sourceFile"]).read_bytes()
+        assert hashlib.sha256(original).hexdigest() == item["sourceSha256"]
+        primitives = gltf["meshes"][packed_nodes[item["name"]]]["primitives"]
+        indices = sum(gltf["accessors"][p["indices"]]["count"] for p in primitives)
+        assert indices == item["triangles"] * 3
+        assert 0 < item["triangles"] <= item["sourceTriangles"]
+        assert 0 <= item["simplifierErrorMeters"] <= 0.0007
 
 # Validate the files actually loaded by the browser, not an empty legacy directory.
 for relative in (
