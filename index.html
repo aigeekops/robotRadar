@@ -11,6 +11,28 @@
       as="fetch"
       crossorigin="anonymous"
     />
+    <script>
+      {
+        const route = new URLSearchParams(location.search);
+        const page = route.get("page");
+        if (
+          (!page || page === "lab") &&
+          !route.get("experience") &&
+          (!route.get("robot") || route.get("robot") === "g1") &&
+          (route.get("showroom") === "1" ||
+            (!route.has("robot") && !route.has("mode")))
+        ) {
+          for (const path of ["robot.urdf", "overview/g1-showroom.glb"]) {
+            const preload = document.createElement("link");
+            preload.rel = "preload";
+            preload.as = "fetch";
+            preload.crossOrigin = "anonymous";
+            preload.href = "%BASE_URL%robots/g1/" + path;
+            document.head.append(preload);
+          }
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
