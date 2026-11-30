@@ -19,6 +19,8 @@ npm run preview
 ```
 
 构建输出为 `dist/`，须通过 HTTP 服务访问，不使用 `file://`。
+
+更换 PNG 预览图后，用安装了 Pillow 的 Python 运行 `python3 scripts/generate-previews.py`，生成机型条和档案页使用的 WebP。G1 的简报轻量网格由 `node scripts/generate-g1-overview.mjs` 从固定版本的 STL 生成。
 GitHub Pages 自动构建部署见下文。
 
 ## 功能

@@ -1,3 +1,4 @@
+import { loadRobotModel } from "./viewer/robotUrdfLoader";
 import { robotMeshCache } from "./viewer/meshCache";
 import { driveTaskFor, dockingFeedback, DOCK_TARGET } from "./core/driveTasks";
 import {
@@ -362,8 +363,10 @@ export default function DriveExperience({
       failed = true;
       if (!disposed) setStatus("error");
     };
-    loader.load(
+    loadRobotModel(
+      loader,
       robot.urdfUrl,
+      () => !disposed,
       (loaded) => {
         if (disposed) {
           robotMeshCache.disposeInstance(loaded);
@@ -375,7 +378,6 @@ export default function DriveExperience({
         parsed = true;
         queueMicrotask(finalize);
       },
-      undefined,
       (error) => {
         failed = true;
         if (!disposed) {

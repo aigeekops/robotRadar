@@ -1,10 +1,7 @@
 import { siteAsset } from "./siteAssets";
 import { useEffect, useState } from "react";
-import {
-  parsePartEvidence,
-  type RobotEvidence,
-  type JointEvidence,
-} from "./core/partEvidence";
+import type { RobotEvidence, JointEvidence } from "./core/partEvidence";
+import { readRobotSource } from "./robotSource";
 import { robotLessons } from "./robotLearning";
 import { pinnedRobotSource } from "./core/pinnedRobotSource";
 import type { Lang, RobotEntry } from "./types";
@@ -31,12 +28,10 @@ export default function PartEvidencePanel({
   useEffect(() => {
     const controller = new AbortController();
     setState({ url: robot.urdfUrl });
-    fetch(siteAsset(robot.urdfUrl), { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw Error("URDF unavailable");
-        const text = await response.text();
-        const data = parsePartEvidence(text);
-        if (!controller.signal.aborted) setState({ url: robot.urdfUrl, data });
+    readRobotSource(robot.urdfUrl)
+      .then((source) => {
+        if (!controller.signal.aborted)
+          setState({ url: robot.urdfUrl, data: source.evidence });
       })
       .catch(() => {
         if (!controller.signal.aborted)

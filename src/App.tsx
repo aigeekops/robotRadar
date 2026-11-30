@@ -1,5 +1,3 @@
-import ArmReachExperience from "./ArmReachExperience";
-import ContactGraspExperience from "./ContactGraspExperience";
 import ExplorationTaskPanel from "./ExplorationTaskPanel";
 import { handDriveLimits } from "./core/handLab";
 import {
@@ -12,7 +10,6 @@ import {
 import { industryResearch } from "./robotResearch";
 import GripperLabPanel from "./GripperLabPanel";
 import GroupedPartsPanel from "./GroupedPartsPanel";
-import MakerProjects from "./MakerProjects";
 import HandLabPanel from "./HandLabPanel";
 import { handDefinitionForRobot } from "./core/handRegistry";
 import {
@@ -30,7 +27,9 @@ import {
   manualLanguagePreference,
 } from "./core/locale";
 import { siteAsset } from "./siteAssets";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useRef, useState } from "react";
+import DeferredFeature from "./DeferredFeature";
+import { readRobotSource } from "./robotSource";
 import {
   ArrowUpRight,
   BookOpen,
@@ -60,17 +59,11 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import RobotViewer from "./viewer/RobotViewer";
 import StructureNavigator from "./StructureNavigator";
 import PartEvidencePanel from "./PartEvidencePanel";
 import "./styles/partEvidence.css";
-import CompareExperience from "./CompareExperience";
 import BuildKitPanel from "./BuildKitPanel";
 import ExperiencePreferences from "./ExperiencePreferences";
-import DynamicsPanel from "./DynamicsPanel";
-import DirectMotionPanel from "./DirectMotionPanel";
-import DriveExperience from "./DriveExperience";
-import AssemblyExperience from "./AssemblyExperience";
 import AssemblyPanel from "./AssemblyPanel";
 import PhysicalAssemblyPanel from "./PhysicalAssemblyPanel";
 import StructureLessonsPanel from "./StructureLessonsPanel";
@@ -83,6 +76,17 @@ import {
 import type { JointInfo, Lang, ModelInfo, RobotEntry } from "./types";
 import { lessons, questions } from "./learning";
 import { robotLessons } from "./robotLearning";
+
+const importRobotViewer = () => import("./viewer/RobotViewer");
+const RobotViewer = lazy(importRobotViewer);
+const ArmReachExperience = lazy(() => import("./ArmReachExperience"));
+const AssemblyExperience = lazy(() => import("./AssemblyExperience"));
+const ContactGraspExperience = lazy(() => import("./ContactGraspExperience"));
+const DriveExperience = lazy(() => import("./DriveExperience"));
+const CompareExperience = lazy(() => import("./CompareExperience"));
+const MakerProjects = lazy(() => import("./MakerProjects"));
+const DirectMotionPanel = lazy(() => import("./DirectMotionPanel"));
+const DynamicsPanel = lazy(() => import("./DynamicsPanel"));
 
 type Mode =
   | "parts"
@@ -247,6 +251,7 @@ export default function App() {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const explodeFrame = useRef(0);
   const [formFilter, setFormFilter] = useState("all");
+  const robotStrip = useRef<HTMLDivElement>(null);
   const robot = robots.find((r) => r.id === robotId) || robots[0];
   const activeRobotId = useRef("");
   activeRobotId.current = robot?.id || "";
@@ -266,7 +271,7 @@ export default function App() {
     if (robot && requestedExperience !== experience) setExperience(experience);
   }, [robot?.id, requestedExperience, experience]);
   useEffect(() => {
-    const strip = document.querySelector<HTMLElement>(".robot-strip");
+    const strip = robotStrip.current;
     const selected = strip?.querySelector<HTMLElement>(".robot-chip.selected");
     if (strip && selected)
       strip.scrollLeft = Math.max(
@@ -274,6 +279,35 @@ export default function App() {
         selected.offsetLeft - strip.clientWidth / 2 + selected.clientWidth / 2,
       );
   }, [robot?.id, page, experience]);
+  useEffect(() => {
+    const strip = robotStrip.current;
+    if (!strip) return;
+    const images = strip.querySelectorAll<HTMLImageElement>(
+      "img[data-src]:not([src])",
+    );
+    const load = (image: HTMLImageElement) => {
+      image.src = image.dataset.src!;
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      images.forEach(load);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          load(entry.target as HTMLImageElement);
+          observer.unobserve(entry.target);
+        }
+      },
+      { root: strip },
+    );
+    images.forEach((image) => observer.observe(image));
+    return () => observer.disconnect();
+  }, [robots, page, experience]);
+  useEffect(() => {
+    if (page === "lab" && !experience) void importRobotViewer().catch(() => {});
+  }, [page, experience]);
   useEffect(() => {
     fetch(siteAsset("/robots/manifest.json"))
       .then((r) => {
@@ -686,10 +720,10 @@ export default function App() {
             "Model revision differs; review the assets first",
           ),
         );
-      const response = await fetch(siteAsset(target.urdfUrl));
-      if (!response.ok)
+      const source = await readRobotSource(target.urdfUrl).catch(() => {
         throw Error(t("无法读取目标模型", "Could not load target model"));
-      const limits = parseExperimentJoints(target, await response.text());
+      });
+      const limits = parseExperimentJoints(target, source.text);
       parseMotionProgram(value.program, limits, lang);
       switchRobot(target.id);
       setProgram(value.program);
@@ -847,35 +881,43 @@ export default function App() {
         </div>
       </header>
       {experience === "build" && robot ? (
-        <AssemblyExperience
-          key={robot.id}
-          robot={robot}
-          lang={lang}
-          contextPart={assemblyContextPart || undefined}
-          exitLabel={
-            assemblyFromExplore
-              ? t("返回探索工作台", "Back to exploration")
-              : undefined
-          }
-          onExit={() => {
-            if (assemblyFromExplore) {
-              setExperience(null);
-              setBriefing(false);
-              setMode("parts");
-            } else showBriefing();
-          }}
-        />
+        <DeferredFeature key="build" lang={lang}>
+          <AssemblyExperience
+            key={robot.id}
+            robot={robot}
+            lang={lang}
+            contextPart={assemblyContextPart || undefined}
+            exitLabel={
+              assemblyFromExplore
+                ? t("返回探索工作台", "Back to exploration")
+                : undefined
+            }
+            onExit={() => {
+              if (assemblyFromExplore) {
+                setExperience(null);
+                setBriefing(false);
+                setMode("parts");
+              } else showBriefing();
+            }}
+          />
+        </DeferredFeature>
       ) : experience === "drive" && robot ? (
-        <DriveExperience robot={robot} lang={lang} onExit={showBriefing} />
+        <DeferredFeature key="drive" lang={lang}>
+          <DriveExperience robot={robot} lang={lang} onExit={showBriefing} />
+        </DeferredFeature>
       ) : experience === "grasp" && robot?.id === "leap_hand" ? (
-        <ContactGraspExperience lang={lang} onExit={showBriefing} />
+        <DeferredFeature key="grasp" lang={lang}>
+          <ContactGraspExperience lang={lang} onExit={showBriefing} />
+        </DeferredFeature>
       ) : experience === "reach" && robot ? (
-        <ArmReachExperience
-          key={robot.id}
-          robot={robot}
-          lang={lang}
-          onExit={showBriefing}
-        />
+        <DeferredFeature key="reach" lang={lang}>
+          <ArmReachExperience
+            key={robot.id}
+            robot={robot}
+            lang={lang}
+            onExit={showBriefing}
+          />
+        </DeferredFeature>
       ) : loadError ? (
         <div className="empty-state">
           <h1>{t("机型清单加载失败", "Robot library failed to load")}</h1>
@@ -914,7 +956,7 @@ export default function App() {
                   </span>
                 </p>
               </div>
-              <div className="robot-strip">
+              <div className="robot-strip" ref={robotStrip}>
                 {robots.map((r, i) => (
                   <button
                     key={r.id}
@@ -924,7 +966,8 @@ export default function App() {
                     <span className="robot-number">0{i + 1}</span>
                     <img
                       className="fleet-thumbnail"
-                      src={siteAsset(`/previews/${r.id}.png`)}
+                      data-src={siteAsset(`/previews/${r.id}-256.webp`)}
+                      decoding="async"
                       alt=""
                     />
                     <div>
@@ -1145,43 +1188,55 @@ export default function App() {
                         </p>
                       </section>
                     )}
-                    <RobotViewer
-                      key={robot.id}
-                      url={robot.urdfUrl}
+                    <DeferredFeature
                       lang={lang}
-                      selected={selected}
-                      highlighted={highlighted}
-                      focusToken={focusToken}
-                      viewToken={viewToken}
-                      hidden={
-                        groupedDisplay.robotId === robot.id &&
-                        groupedDisplay.enabled &&
-                        mode === "parts"
-                          ? [
-                              ...new Set([
-                                ...hidden,
-                                ...groupedDisplay.hiddenInstanceIds,
-                              ]),
-                            ]
-                          : hidden
+                      fallback={
+                        <div className="viewer">
+                          <div className="viewer-status" role="status">
+                            {t("正在准备查看器…", "Preparing viewer…")}
+                          </div>
+                        </div>
                       }
-                      jointValues={jointValues}
-                      ignoreJointLimits={
-                        mode === "program" && programMode === "dynamics"
-                      }
-                      explode={explode}
-                      view={view}
-                      resetToken={resetToken}
-                      onSelect={(part) => {
-                        setHighlighted([]);
-                        setSelected(part);
-                        if (part) setBriefing(false);
-                      }}
-                      onLoaded={(newInfo) => {
-                        if (activeRobotId.current === robot.id)
-                          onLoaded(newInfo);
-                      }}
-                    />
+                    >
+                      <RobotViewer
+                        key={robot.id}
+                        url={robot.urdfUrl}
+                        lang={lang}
+                        overview={briefing}
+                        selected={selected}
+                        highlighted={highlighted}
+                        focusToken={focusToken}
+                        viewToken={viewToken}
+                        hidden={
+                          groupedDisplay.robotId === robot.id &&
+                          groupedDisplay.enabled &&
+                          mode === "parts"
+                            ? [
+                                ...new Set([
+                                  ...hidden,
+                                  ...groupedDisplay.hiddenInstanceIds,
+                                ]),
+                              ]
+                            : hidden
+                        }
+                        jointValues={jointValues}
+                        ignoreJointLimits={
+                          mode === "program" && programMode === "dynamics"
+                        }
+                        explode={explode}
+                        view={view}
+                        resetToken={resetToken}
+                        onSelect={(part) => {
+                          setHighlighted([]);
+                          setSelected(part);
+                          if (part) setBriefing(false);
+                        }}
+                        onLoaded={(newInfo) => {
+                          if (activeRobotId.current === robot.id)
+                            onLoaded(newInfo);
+                        }}
+                      />
+                    </DeferredFeature>
                     {mode === "assembly" &&
                       !(robot.id === "so101" && assemblyView === "physical") &&
                       info.parts.length > 0 &&
@@ -1653,7 +1708,12 @@ export default function App() {
                     )}
                     {mode === "buildkit" &&
                       (robot.id === "open-duck-mini" ? (
-                        <MakerProjects lang={lang} projectId="open-duck-mini" />
+                        <DeferredFeature lang={lang}>
+                          <MakerProjects
+                            lang={lang}
+                            projectId="open-duck-mini"
+                          />
+                        </DeferredFeature>
                       ) : (
                         <BuildKitPanel lang={lang} robotId={robot.id} />
                       ))}
@@ -1723,17 +1783,19 @@ export default function App() {
                     )}
                     {mode === "joints" && (
                       <>
-                        <DirectMotionPanel
-                          key={`${robot.id}-${motionReset}`}
-                          robotId={robot.id}
-                          lang={lang}
-                          joints={info.joints}
-                          onStop={stop}
-                          onPose={(values) => {
-                            setExplode(0);
-                            setJointValues(values);
-                          }}
-                        />
+                        <DeferredFeature lang={lang}>
+                          <DirectMotionPanel
+                            key={`${robot.id}-${motionReset}`}
+                            robotId={robot.id}
+                            lang={lang}
+                            joints={info.joints}
+                            onStop={stop}
+                            onPose={(values) => {
+                              setExplode(0);
+                              setJointValues(values);
+                            }}
+                          />
+                        </DeferredFeature>
                         <div className="panel-title">
                           <div>
                             <span className="eyebrow">
@@ -2007,12 +2069,14 @@ export default function App() {
                           )}
                         </div>
                         {programMode === "dynamics" ? (
-                          <DynamicsPanel
-                            key={robot.id}
-                            lang={lang}
-                            robotId={robot.id}
-                            onState={setJointValues}
-                          />
+                          <DeferredFeature lang={lang}>
+                            <DynamicsPanel
+                              key={robot.id}
+                              lang={lang}
+                              robotId={robot.id}
+                              onState={setJointValues}
+                            />
+                          </DeferredFeature>
                         ) : (
                           <>
                             <p className="panel-intro">
@@ -2322,7 +2386,11 @@ export default function App() {
                       <div className="catalog-visual">
                         <span className="catalog-index">0{i + 1}</span>
                         <img
-                          src={siteAsset(`/previews/${r.id}.png`)}
+                          src={siteAsset(`/previews/${r.id}-640.webp`)}
+                          srcSet={`${siteAsset(`/previews/${r.id}-256.webp`)} 256w, ${siteAsset(`/previews/${r.id}-640.webp`)} 640w`}
+                          sizes="(max-width: 700px) 100vw, 25vw"
+                          loading={i < 4 ? "eager" : "lazy"}
+                          decoding="async"
                           alt={r.name[lang]}
                         />
                         <span>{r.manufacturer.toUpperCase()}</span>
@@ -2383,15 +2451,17 @@ export default function App() {
             </main>
           )}
           {page === "compare" && (
-            <CompareExperience
-              robots={robots}
-              lang={lang}
-              onExplore={(id) => {
-                setBriefing(false);
-                setMode("parts");
-                switchRobot(id);
-              }}
-            />
+            <DeferredFeature lang={lang}>
+              <CompareExperience
+                robots={robots}
+                lang={lang}
+                onExplore={(id) => {
+                  setBriefing(false);
+                  setMode("parts");
+                  switchRobot(id);
+                }}
+              />
+            </DeferredFeature>
           )}
         </>
       )}

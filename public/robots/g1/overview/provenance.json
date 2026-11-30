@@ -1,0 +1,35 @@
+{
+  "repository": "https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description",
+  "commit": "725b59b6de39a26c425632120c89f23c49a36f1e",
+  "license": "BSD-3-Clause",
+  "method": "Indexed, simplified preview meshes with creased normals and EXT_meshopt_compression; coordinates in source units.",
+  "files": [
+    {
+      "file": "torso_link_23dof_rev_1_0.glb",
+      "sourceFile": "meshes/torso_link_23dof_rev_1_0.STL",
+      "sourceSha256": "3cd0d56fde14b73c1623304684805029971c4f84b596f9914e823ca70a107fd2",
+      "sha256": "1881536392b89d69442424791b6a500bf2ac3ee8bfa200175ad299ffa83745f6",
+      "triangles": 18777,
+      "sourceTriangles": 156507,
+      "simplifierErrorMeters": 0.00022958348563406616
+    },
+    {
+      "file": "left_wrist_roll_rubber_hand.glb",
+      "sourceFile": "meshes/left_wrist_roll_rubber_hand.STL",
+      "sourceSha256": "e81030abd023bd9e4a308ef376d814a2c12d684d8a7670c335bbd5cd7809c909",
+      "sha256": "97fc919bab771cd69b97f7e10a3b107f7dcd18e161842242ded11b5c7461d1ef",
+      "triangles": 8362,
+      "sourceTriangles": 69696,
+      "simplifierErrorMeters": 0.00009010783833218738
+    },
+    {
+      "file": "right_wrist_roll_rubber_hand.glb",
+      "sourceFile": "meshes/right_wrist_roll_rubber_hand.STL",
+      "sourceSha256": "0729aff1ac4356f9314de13a46906267642e58bc47f0d8a7f17f6590a6242ccf",
+      "sha256": "7a8d9486e2353e8678f07c502925ac85b026f3b8d0a93462148079393c6d58c6",
+      "triangles": 8354,
+      "sourceTriangles": 69630,
+      "simplifierErrorMeters": 0.00009134185529546812
+    }
+  ]
+}

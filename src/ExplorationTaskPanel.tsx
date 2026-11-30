@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Lang, ModelInfo, RobotEntry } from "./types";
-import { siteAsset } from "./siteAssets";
+import { readRobotSource } from "./robotSource";
 import {
   createExplorationTask,
   idleExploration,
@@ -55,7 +55,6 @@ export default function ExplorationTaskPanel({
   const savedSession = useRef<string | null>(null);
   useEffect(() => {
     let active = true;
-    const abort = new AbortController();
     setTask(null);
     setSession(null);
     setError(false);
@@ -64,20 +63,16 @@ export default function ExplorationTaskPanel({
     savedSession.current = null;
     (async () => {
       try {
-        const response = await fetch(siteAsset(robot.urdfUrl), {
-          signal: abort.signal,
-        });
-        if (!response.ok) throw Error("Source unavailable");
-        const xml = await response.text();
-        const hash = await crypto.subtle.digest(
-          "SHA-256",
-          new TextEncoder().encode(xml),
-        );
-        const digest = Array.from(new Uint8Array(hash), (v) =>
-          v.toString(16).padStart(2, "0"),
-        ).join("");
-        const next = createExplorationTask(robot, info, xml, digest);
+        if (!info.parts.length) return;
+        const source = await readRobotSource(robot.urdfUrl);
+        const digest = await source.digest;
         if (!active) return;
+        const next = createExplorationTask(
+          robot,
+          info,
+          source.evidence,
+          digest,
+        );
         let restored = idleExploration(next);
         try {
           restored = restoreExploration(next, localStorage.getItem(next.key));
@@ -97,7 +92,6 @@ export default function ExplorationTaskPanel({
     })();
     return () => {
       active = false;
-      abort.abort();
       cancelAnimationFrame(guideFrame.current);
       guidedControl.current?.classList.remove("task-guided-target");
     };
