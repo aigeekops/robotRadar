@@ -2,6 +2,7 @@
 import json
 import gzip
 import hashlib
+import struct
 import sys
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -48,13 +49,27 @@ for model in models:
         meshes += 1
 g1 = DIST / "robots" / "g1"
 overview = json.loads((g1 / "overview" / "provenance.json").read_text())
-expected = json.loads((ROOT / "src/viewer/g1OverviewAssets.json").read_text())
-assert {item["file"] for item in overview["files"]} == {part + ".glb" for part in expected}
+pack = g1 / "overview" / overview["file"]
+packed_bytes = pack.read_bytes()
+assert pack.name == "g1-showroom.glb" and packed_bytes[:4] == b"glTF"
+assert hashlib.sha256(packed_bytes).hexdigest() == overview["sha256"]
+json_length, chunk_type = struct.unpack_from("<I4s", packed_bytes, 12)
+assert chunk_type == b"JSON"
+gltf = json.loads(packed_bytes[20:20 + json_length])
+assert "EXT_meshopt_compression" in gltf["extensionsRequired"]
+visuals = ET.parse(g1 / "robot.urdf").findall(".//visual/geometry/mesh")
+expected = {Path(mesh.attrib["filename"]).stem for mesh in visuals}
+nodes = [gltf["nodes"][i] for i in gltf["scenes"][0]["nodes"]]
+assert len(nodes) == len(visuals) == len(expected)
+packed_nodes = {node["name"]: node["mesh"] for node in nodes}
+assert set(packed_nodes) == expected == {item["name"] for item in overview["files"]}
 for item in overview["files"]:
-    variant = (g1 / "overview" / item["file"]).read_bytes()
-    assert variant[:4] == b"glTF" and hashlib.sha256(variant).hexdigest() == item["sha256"]
     original = (g1 / item["sourceFile"]).read_bytes()
     assert hashlib.sha256(original).hexdigest() == item["sourceSha256"]
+    indices = gltf["meshes"][packed_nodes[item["name"]]]["primitives"][0]["indices"]
+    assert gltf["accessors"][indices]["count"] == item["triangles"] * 3
+    assert 0 < item["triangles"] <= item["sourceTriangles"]
+    assert 0 <= item["simplifierErrorMeters"] <= 0.0007
 
 # Validate the files actually loaded by the browser, not an empty legacy directory.
 for relative in (
