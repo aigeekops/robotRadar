@@ -20,8 +20,15 @@ npm run preview
 
 构建输出为 `dist/`，须通过 HTTP 服务访问，不使用 `file://`。
 
-更换 PNG 预览图后，用安装了 Pillow 的 Python 运行 `python3 scripts/generate-previews.py`，生成机型条和档案页使用的 WebP。运行 `node scripts/generate-g1-overview.mjs` 可用固定版本的 STL 重新生成 G1 展厅预加载的 GLB 和校验记录。Go2 的对应命令为 `npx tsx scripts/generate-go2-overview.mjs`。展厅先显示可旋转的预览，放大或进入部件工作区后会在同一画布加载原始模型。
-GitHub Pages 自动构建部署见下文。
+### 3D 加载与验证
+
+G1 和 Go2 的展厅、试驾、装配和部件工作区共用轻量 GLB。展厅放大或进入部件工作区后，查看器在后台分批加载原始网格。旋转和拆解时用轻量几何，停稳后恢复已加载的原始几何。轻量包不可用时会直接读取原始零件。
+
+轻量包按原始连杆划分，保留 URDF 关节和局部坐标。位置和法线分别采用 16 位和 8 位有符号归一化整数。位置量化每轴最多引入约 0.016 毫米误差，几何简化误差另见各机型的 `overview/provenance.json`。
+
+- 更换 PNG 预览图后，用安装了 Pillow 的 Python 运行 `python3 scripts/generate-previews.py`，生成机型条和档案页使用的 WebP。
+- 重新生成轻量包和来源记录，G1 使用 `node scripts/generate-g1-overview.mjs`，Go2 使用 `npx tsx scripts/generate-go2-overview.mjs`。
+- 默认相对路径构建完成后，运行 `python3 scripts/check-pages-build.py ./` 校验站点资源、压缩副本和模型属性。指定部署子路径时传入对应的 `VITE_BASE_PATH`。
 
 ## 功能
 

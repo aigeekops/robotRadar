@@ -12,7 +12,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 base = sys.argv[1] if len(sys.argv) > 1 else "/"
-assert base.startswith("/") and base.endswith("/"), base
+assert base == "./" or (base.startswith("/") and base.endswith("/")), base
 
 class EntryParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
@@ -58,7 +58,7 @@ for identifier in ("g1", "go2"):
     json_length, chunk_type = struct.unpack_from("<I4s", packed_bytes, 12)
     assert chunk_type == b"JSON"
     gltf = json.loads(packed_bytes[20:20 + json_length])
-    assert "EXT_meshopt_compression" in gltf["extensionsRequired"]
+    assert {"EXT_meshopt_compression", "KHR_mesh_quantization"} <= set(gltf["extensionsRequired"])
     visuals = ET.parse(folder / "robot.urdf").findall(".//visual/geometry/mesh")
     expected = {Path(mesh.attrib["filename"]).stem for mesh in visuals}
     nodes = [gltf["nodes"][i] for i in gltf["scenes"][0]["nodes"]]
@@ -71,6 +71,10 @@ for identifier in ("g1", "go2"):
         original = (folder / item["sourceFile"]).read_bytes()
         assert hashlib.sha256(original).hexdigest() == item["sourceSha256"]
         primitives = gltf["meshes"][packed_nodes[item["name"]]]["primitives"]
+        for primitive in primitives:
+            for semantic, component_type in (("POSITION", 5122), ("NORMAL", 5120)):
+                accessor = gltf["accessors"][primitive["attributes"][semantic]]
+                assert accessor["componentType"] == component_type and accessor["normalized"], (pack, semantic)
         indices = sum(gltf["accessors"][p["indices"]]["count"] for p in primitives)
         assert indices == item["triangles"] * 3
         assert 0 < item["triangles"] <= item["sourceTriangles"]

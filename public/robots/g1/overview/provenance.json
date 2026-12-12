@@ -3,8 +3,9 @@
   "commit": "725b59b6de39a26c425632120c89f23c49a36f1e",
   "license": "BSD-3-Clause",
   "method": "Single Meshopt-compressed showroom GLB with a simplified named node per URDF visual mesh, in source coordinates.",
+  "quantization": "KHR_mesh_quantization, normalized positions (16-bit, max 0.016 mm per axis) and normals (8-bit).",
   "file": "g1-showroom.glb",
-  "sha256": "2bd4ebde30079185daa166da60b4d0f5606b0a5fede8c8af36acde6572de4e76",
+  "sha256": "d08a88b1f1751f4c51af8cfb31e03b79f39ebabc73db75ec0962eb5908ee29a5",
   "files": [
     {
       "name": "pelvis_ver0529",

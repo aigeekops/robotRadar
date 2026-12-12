@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Document, NodeIO } from "@gltf-transform/core";
-import { EXTMeshoptCompression } from "@gltf-transform/extensions";
+import { packAttribute } from "./pack-showroom-attribute.mjs";
+import {
+  EXTMeshoptCompression,
+  KHRMeshQuantization,
+} from "@gltf-transform/extensions";
 import {
   MeshoptDecoder,
   MeshoptEncoder,
@@ -39,7 +43,7 @@ await Promise.all([
   mkdir(output, { recursive: true }),
 ]);
 const io = new NodeIO()
-  .registerExtensions([EXTMeshoptCompression])
+  .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization])
   .registerDependencies({
     "meshopt.encoder": MeshoptEncoder,
     "meshopt.decoder": MeshoptDecoder,
@@ -118,7 +122,11 @@ for (const name of parts) {
         values.set(input.subarray(old * 3, old * 3 + 3), remap[old] * 3);
     primitive.setAttribute(
       attribute.toUpperCase(),
-      g.createAccessor().setType("VEC3").setBuffer(buffer).setArray(values),
+      packAttribute(
+        g.createAccessor().setType("VEC3").setBuffer(buffer),
+        attribute.toUpperCase(),
+        values,
+      ),
     );
   }
   scene.addChild(
@@ -134,6 +142,7 @@ for (const name of parts) {
   });
 }
 
+g.createExtension(KHRMeshQuantization).setRequired(true);
 g.createExtension(EXTMeshoptCompression).setRequired(true);
 const glb = await io.writeBinary(g);
 const decoded = (await io.readBinary(glb)).getRoot().listScenes()[0];
@@ -178,6 +187,8 @@ await writeFile(
       license: source.license,
       method:
         "Single Meshopt-compressed showroom GLB with a simplified named node per URDF visual mesh, in source coordinates.",
+      quantization:
+        "KHR_mesh_quantization, normalized positions (16-bit, max 0.016 mm per axis) and normals (8-bit).",
       file,
       sha256: sha256(glb),
       files,

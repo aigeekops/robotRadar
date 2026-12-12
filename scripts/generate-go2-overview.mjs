@@ -4,7 +4,11 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { DOMParser } from "@xmldom/xmldom";
 import { Document, NodeIO } from "@gltf-transform/core";
-import { EXTMeshoptCompression } from "@gltf-transform/extensions";
+import { packAttribute } from "./pack-showroom-attribute.mjs";
+import {
+  EXTMeshoptCompression,
+  KHRMeshQuantization,
+} from "@gltf-transform/extensions";
 import {
   MeshoptDecoder,
   MeshoptEncoder,
@@ -34,7 +38,7 @@ const doc = new Document();
 const scene = doc.createScene();
 const buffer = doc.createBuffer();
 const io = new NodeIO()
-  .registerExtensions([EXTMeshoptCompression])
+  .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization])
   .registerDependencies({
     "meshopt.encoder": MeshoptEncoder,
     "meshopt.decoder": MeshoptDecoder,
@@ -93,7 +97,14 @@ function previewPrimitive(geometry, group, material) {
       if (remap[i] !== 0xffffffff)
         compact.set(values.subarray(i * 3, i * 3 + 3), remap[i] * 3);
     }
-    primitive.setAttribute(key, accessor("VEC3", compact));
+    primitive.setAttribute(
+      key,
+      packAttribute(
+        doc.createAccessor().setBuffer(buffer).setType("VEC3"),
+        key,
+        compact,
+      ),
+    );
   }
   return { primitive, triangles: indices.length / 3, error };
 }
@@ -156,6 +167,7 @@ for (const path of paths) {
     simplifierErrorMeters: error,
   });
 }
+doc.createExtension(KHRMeshQuantization).setRequired(true);
 doc.createExtension(EXTMeshoptCompression).setRequired(true);
 const glb = await io.writeBinary(doc);
 const decoded = (await io.readBinary(glb)).getRoot().listScenes()[0];
@@ -190,6 +202,8 @@ await writeFile(
       license: source.license,
       method:
         "Meshopt showroom preview of seven DAE visuals. Each material group is simplified in source coordinates with authored normals.",
+      quantization:
+        "KHR_mesh_quantization, normalized positions (16-bit, max 0.016 mm per axis) and normals (8-bit).",
       file,
       sha256: sha256(glb),
       files,

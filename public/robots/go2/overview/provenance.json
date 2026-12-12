@@ -3,8 +3,9 @@
   "commit": "725b59b6de39a26c425632120c89f23c49a36f1e",
   "license": "BSD-3-Clause",
   "method": "Meshopt showroom preview of seven DAE visuals. Each material group is simplified in source coordinates with authored normals.",
+  "quantization": "KHR_mesh_quantization, normalized positions (16-bit, max 0.016 mm per axis) and normals (8-bit).",
   "file": "go2-showroom.glb",
-  "sha256": "508c6b858c818b5f6081adb9aec38b86b85aaa63b603b65ed6e15f274ebca176",
+  "sha256": "d44ddbe916a143a26ae39fd38a7302dcd66e3077b25bfbc4450156808a93b17c",
   "files": [
     {
       "name": "base",
