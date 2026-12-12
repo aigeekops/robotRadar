@@ -1,3 +1,4 @@
+import { resizeScene } from "./viewer/renderSize";
 import { loadRobotModel } from "./viewer/robotUrdfLoader";
 import { robotMeshCache } from "./viewer/meshCache";
 import { driveTaskFor, dockingFeedback, DOCK_TARGET } from "./core/driveTasks";
@@ -10,10 +11,7 @@ import {
   withObjMeshSupport,
   withCompressedMeshSupport,
 } from "./viewer/urdfMeshLoader";
-import {
-  showroomModel,
-  withShowroomOverview,
-} from "./viewer/showroomOverview";
+import { showroomModel, withShowroomOverview } from "./viewer/showroomOverview";
 import { siteAsset } from "./siteAssets";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -108,6 +106,7 @@ export default function DriveExperience({
       failed = false,
       ready = false;
     let model: URDFRobot | null = null;
+    let gaitJoints: [string, URDFRobot["joints"][string]][] = [];
     let footIK: ReturnType<typeof createDriveFootIK> = null;
     let gaitTravel = 0,
       gaitBlend = 0,
@@ -132,9 +131,11 @@ export default function DriveExperience({
     scene.background = new THREE.Color("#111c27");
     scene.fog = new THREE.Fog("#111c27", 22, 58);
     const camera = new THREE.PerspectiveCamera(48, 1, 0.02, 100);
+    let settleUntil = 0;
     let reducedMotion =
       document.documentElement.dataset.reducedMotion === "true";
     const preferenceChanged = () => {
+      settleUntil = 0;
       reducedMotion = document.documentElement.dataset.reducedMotion === "true";
       container.dataset.reducedMotion = String(reducedMotion);
       cameraModeRef.current = reducedMotion ? "fixed" : "follow";
@@ -144,14 +145,15 @@ export default function DriveExperience({
     preferenceChanged();
     window.addEventListener("robot-radar-motion-preference", preferenceChanged);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     container.appendChild(renderer.domElement);
-    const lighting = installPhotographicLighting(scene, renderer);
+    const lighting = installPhotographicLighting(scene, renderer, {
+      movingSubject: true,
+    });
     const cameraLook = new THREE.Vector3();
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(38, 38),
@@ -203,6 +205,7 @@ export default function DriveExperience({
         }),
       );
       group.add(ring);
+      const materials: THREE.Material[] = [ring.material];
       // Side supports leave the target aperture visually clear; gates are markers, not collision geometry.
       for (const side of [-1, 1]) {
         const base = new THREE.Mesh(
@@ -215,6 +218,7 @@ export default function DriveExperience({
         );
         base.position.set(side * 1.05, -1.11, 0);
         group.add(base);
+        materials.push(base.material);
       }
       const prev = index === 0 ? { x: 0, z: 0 } : DRIVE_GATES[index - 1];
       group.rotation.y = Math.atan2(g.x - prev.x, g.z - prev.z);
@@ -242,7 +246,8 @@ export default function DriveExperience({
       group.add(plate);
       group.userData.texture = texture;
       scene.add(group);
-      return { group, ring };
+      materials.push(plate.material);
+      return { group, ring, plate, materials };
     });
     const dock = new THREE.Group();
     if (task === "wheel-docking") {
@@ -332,6 +337,13 @@ export default function DriveExperience({
         }
       });
       if (robot.id === "g1") footIK = createDriveFootIK(model, carrier);
+      gaitJoints = Object.entries(model.joints).filter(
+        ([name, joint]) =>
+          !["arm", "hand", "gripper"].includes(robot.form) &&
+          joint.jointType !== "fixed" &&
+          !isMimicJoint(joint) &&
+          !(footIK && /_(hip|knee|ankle)_/.test(name)),
+      );
       ready = true;
       setStatus("ready");
       camera.position.set(1.6, height + 0.6, 2.4);
@@ -399,7 +411,8 @@ export default function DriveExperience({
     const resize = new ResizeObserver(() => {
       const w = container.clientWidth,
         h = container.clientHeight;
-      renderer.setSize(w, h);
+      resizeScene(renderer, w, h);
+      settleUntil = 0;
       camera.aspect = w / Math.max(h, 1);
       camera.updateProjectionMatrix();
     });
@@ -448,58 +461,100 @@ export default function DriveExperience({
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
     document.addEventListener("visibilitychange", visibility);
+    const lightCenter = new THREE.Vector3();
+    const sight = new THREE.Vector3(),
+      relative = new THREE.Vector3();
+    let previousGate = -1;
+    let lastX = 0,
+      lastZ = 0;
+    let lastPause = false;
+    let lastMode = cameraModeRef.current;
+    let lastState: DriveState | null = null;
     const animate = (now: number) => {
       raf = requestAnimationFrame(animate);
       const dt = (now - last) / 1000;
       last = now;
-      if (ready && model) {
-        const k = keys.current;
-        state.current = advanceDrive(
-          state.current,
-          {
-            forward:
-              Number(k.has("KeyW") || k.has("ArrowUp")) -
-              Number(k.has("KeyS") || k.has("ArrowDown")),
-            turn:
-              Number(k.has("KeyD") || k.has("ArrowRight")) -
-              Number(k.has("KeyA") || k.has("ArrowLeft")),
-            fast: k.has("ShiftLeft") || k.has("ShiftRight"),
-            paused: pauseRef.current || document.hidden,
-          },
-          dt,
-          task,
-        );
-        const s = state.current;
-        carrier.position.set(s.x, jumpHeight(s.jump), s.z);
-        carrier.rotation.y = Math.PI / 2 - s.heading;
-        // Presentation support/swing timing. The IK uses the unmodified source chain, not contact forces.
-        const motionDt = Math.min(0.05, Math.max(0, dt));
-        if (s.elapsed < previousGaitElapsed) {
-          gaitTravel = 0;
-          gaitBlend = 0;
-          previousTravel = s.travel;
+      if (!ready || !model || document.hidden) return;
+      const k = keys.current;
+      const paused = pauseRef.current;
+      const modeChanged = lastMode !== cameraModeRef.current;
+      const pauseChanged = lastPause !== paused;
+      lastMode = cameraModeRef.current;
+      lastPause = paused;
+      const prev = state.current;
+      const active =
+        !paused &&
+        !prev.complete &&
+        (k.size > 0 ||
+          prev.speed !== 0 ||
+          Math.abs(prev.angularSpeed) > 0.0001 ||
+          prev.jump >= 0 ||
+          prev.dockingHold > 0);
+      // Allow the camera and gait to settle before sleeping. Reset, jump,
+      // resize, pause and camera changes can all wake a stationary scene.
+      if (
+        active ||
+        modeChanged ||
+        pauseChanged ||
+        !settleUntil ||
+        prev !== lastState
+      )
+        settleUntil = now + 1100;
+      if (now > settleUntil && (!prev.started || paused || prev.complete))
+        return;
+      state.current = advanceDrive(
+        state.current,
+        {
+          forward:
+            Number(k.has("KeyW") || k.has("ArrowUp")) -
+            Number(k.has("KeyS") || k.has("ArrowDown")),
+          turn:
+            Number(k.has("KeyD") || k.has("ArrowRight")) -
+            Number(k.has("KeyA") || k.has("ArrowLeft")),
+          fast: k.has("ShiftLeft") || k.has("ShiftRight"),
+          paused,
+        },
+        dt,
+        task,
+      );
+      const s = state.current;
+      lastState = s;
+      const refreshUI = now - lastUI > 90 || modeChanged || pauseChanged;
+      if (now > settleUntil) {
+        // The course clock keeps running after movement stops.
+        if (refreshUI) {
+          lastUI = now;
+          setSnapshot(s);
+          container.dataset.driveState = JSON.stringify(s);
         }
-        if (!pauseRef.current && !document.hidden) {
-          gaitTravel +=
-            s.travel -
-            previousTravel +
-            Math.abs(s.angularSpeed) * 0.065 * motionDt;
-          const blendTarget = Math.min(
-            1,
-            Math.abs(s.speed) / 0.8 + Math.abs(s.angularSpeed) * 0.25,
-          );
-          gaitBlend +=
-            (blendTarget - gaitBlend) * (1 - Math.exp(-motionDt * 9));
-        }
+        return;
+      }
+      carrier.position.set(s.x, jumpHeight(s.jump), s.z);
+      carrier.rotation.y = Math.PI / 2 - s.heading;
+      // Presentation support/swing timing. The IK uses the unmodified source chain, not contact forces.
+      const motionDt = Math.min(0.05, Math.max(0, dt));
+      if (s.elapsed < previousGaitElapsed) {
+        gaitTravel = 0;
+        gaitBlend = 0;
         previousTravel = s.travel;
-        previousGaitElapsed = s.elapsed;
-        const cycle = (gaitTravel / 0.72) * Math.PI * 2,
-          amplitude = gaitBlend * 0.2;
-        for (const [name, j] of Object.entries(model.joints)) {
-          if (["arm", "hand", "gripper"].includes(robot.form)) continue;
-          if (j.jointType === "fixed" || isMimicJoint(j)) continue;
-          if (pauseRef.current || document.hidden) continue;
-          if (footIK && /_(hip|knee|ankle)_/.test(name)) continue;
+      }
+      if (!paused) {
+        gaitTravel +=
+          s.travel -
+          previousTravel +
+          Math.abs(s.angularSpeed) * 0.065 * motionDt;
+        const blendTarget = Math.min(
+          1,
+          Math.abs(s.speed) / 0.8 + Math.abs(s.angularSpeed) * 0.25,
+        );
+        gaitBlend += (blendTarget - gaitBlend) * (1 - Math.exp(-motionDt * 9));
+      }
+      previousTravel = s.travel;
+      previousGaitElapsed = s.elapsed;
+      const cycle = (gaitTravel / 0.72) * Math.PI * 2,
+        amplitude = gaitBlend * 0.2;
+      if (!paused)
+        for (const [name, j] of gaitJoints) {
           let target = 0;
           if (robot.id === "g1") {
             const side = name.startsWith("left_") ? 1 : -1;
@@ -526,24 +581,26 @@ export default function DriveExperience({
             current + (target - current) * (1 - Math.exp(-motionDt * 16)),
           );
         }
-        if (footIK && !pauseRef.current && !document.hidden) {
-          gaitEvidence = footIK.update(gaitTravel, gaitBlend);
-        }
-        if (task === "wheel-docking") {
-          dock.traverse((node) => {
-            const material = (node as THREE.Mesh).material as
-              THREE.MeshBasicMaterial | undefined;
-            if (material?.color)
-              material.color.setHex(
-                s.complete ? 0x39e7a4 : s.gate === 7 ? 0x69d5ff : 0x657482,
-              );
-          });
-          container.dataset.dockingState = JSON.stringify({
-            ...dockingFeedback(s),
-            hold: s.dockingHold,
-            target: DOCK_TARGET,
-          });
-        }
+      if (footIK && !paused) {
+        gaitEvidence = footIK.update(gaitTravel, gaitBlend);
+      }
+      if (task === "wheel-docking" && (refreshUI || s.gate !== previousGate)) {
+        dock.traverse((node) => {
+          const material = (node as THREE.Mesh).material as
+            THREE.MeshBasicMaterial | undefined;
+          if (material?.color)
+            material.color.setHex(
+              s.complete ? 0x39e7a4 : s.gate === 7 ? 0x69d5ff : 0x657482,
+            );
+        });
+        container.dataset.dockingState = JSON.stringify({
+          ...dockingFeedback(s),
+          hold: s.dockingHold,
+          target: DOCK_TARGET,
+        });
+      }
+      if (s.gate !== previousGate) {
+        previousGate = s.gate;
         gates.forEach(({ ring }, i) => {
           const material = ring.material as THREE.MeshStandardMaterial;
           material.color.setHex(
@@ -552,20 +609,21 @@ export default function DriveExperience({
           material.emissive.copy(material.color);
           material.emissiveIntensity = i <= s.gate ? 0.35 : 0.05;
         });
-        if (s.elapsed < previousCameraTime) cameraTrack = null;
-        previousCameraTime = s.elapsed;
-        const cameraSample = stepDriveCamera(
-          cameraTrack,
-          s,
-          height,
-          cameraModeRef.current,
-          dt,
-          reducedMotion,
-        );
-        cameraTrack = cameraSample.state;
-        const target = new THREE.Vector3(...cameraSample.target);
-        camera.position.fromArray(cameraSample.eye);
-        cameraLook.copy(target);
+      }
+      if (s.elapsed < previousCameraTime) cameraTrack = null;
+      previousCameraTime = s.elapsed;
+      const cameraSample = stepDriveCamera(
+        cameraTrack,
+        s,
+        height,
+        cameraModeRef.current,
+        dt,
+        reducedMotion,
+      );
+      cameraTrack = cameraSample.state;
+      camera.position.fromArray(cameraSample.eye);
+      cameraLook.fromArray(cameraSample.target);
+      if (refreshUI)
         container.dataset.cameraState = JSON.stringify({
           mode: cameraModeRef.current,
           reducedMotion,
@@ -578,66 +636,51 @@ export default function DriveExperience({
           desiredAngle: cameraSample.desiredAngle,
           minimumBodyDistance: cameraSample.minimumBodyDistance,
         });
-        camera.lookAt(cameraLook);
-        lighting.fit(height, new THREE.Vector3(s.x, height * 0.5, s.z));
-        // Presentation-only occlusion handling; gate crossing remains based on the unchanged course plane.
-        const sight = target.clone().sub(camera.position);
-        const sightLength = Math.max(0.001, sight.lengthSq());
-        gates.forEach(({ group }, index) => {
-          const gateCenter = group.getWorldPosition(new THREE.Vector3());
-          const relative = gateCenter.clone().sub(camera.position);
-          const along = relative.dot(sight) / sightLength;
-          const perpendicular = relative
-            .clone()
-            .sub(sight.clone().multiplyScalar(along))
-            .length();
-          const close = Math.min(
-            1,
-            Math.max(0.08, (relative.length() - 1.8) / 2),
-          );
-          const obscures = along > 0 && along < 1.12 && perpendicular < 1.3;
-          const opacity = Math.min(
-            index < s.gate ? 0.06 : 1,
-            close,
-            obscures ? 0.12 : 1,
-          );
-          group.traverse((node) => {
-            const drawable = node as THREE.Mesh;
-            const materials = drawable.material
-              ? Array.isArray(drawable.material)
-                ? drawable.material
-                : [drawable.material]
-              : [];
-            materials.forEach((m) => {
-              m.transparent = true;
-              m.opacity +=
-                (opacity - m.opacity) * (1 - Math.exp(-Math.min(dt, 0.1) * 12));
-              m.depthWrite = false;
-            });
-            if ((node as THREE.Sprite).isSprite) {
-              const scale = Math.min(1, Math.max(0.2, relative.length() / 4));
-              node.scale.set(0.7 * scale, 0.35 * scale, 1);
-            }
-          });
-        });
-        if (now - lastUI > 90) {
-          lastUI = now;
-          setSnapshot({ ...s });
-          container.dataset.driveState = JSON.stringify(s);
-          container.dataset.gaitEvidence = JSON.stringify({
-            travel: gaitTravel,
-            blend: gaitBlend,
-            ...gaitEvidence,
-          });
-          container.dataset.renderedPose = JSON.stringify({
-            x: carrier.position.x,
-            y: carrier.position.y,
-            z: carrier.position.z,
-            yaw: carrier.rotation.y,
-          });
-        }
+      camera.lookAt(cameraLook);
+      if (s.x !== lastX || s.z !== lastZ) {
+        lighting.fit(height, lightCenter.set(s.x, height * 0.5, s.z));
+        lastX = s.x;
+        lastZ = s.z;
       }
-      if (!document.hidden) renderer.render(scene, camera);
+      // Gates are direct children of the scene. Project their centres on
+      // the view ray without walking every drawable or allocating vectors.
+      sight.subVectors(cameraLook, camera.position);
+      const sightLength = Math.max(0.001, sight.lengthSq());
+      const fade = 1 - Math.exp(-Math.min(dt, 0.1) * 12);
+      gates.forEach(({ group, materials, plate }, index) => {
+        relative.subVectors(group.position, camera.position);
+        const distance = relative.length();
+        const along = relative.dot(sight) / sightLength;
+        const perpendicular = relative.addScaledVector(sight, -along).length();
+        const close = Math.min(1, Math.max(0.08, (distance - 1.8) / 2));
+        const obscures = along > 0 && along < 1.12 && perpendicular < 1.3;
+        const opacity = Math.min(
+          index < s.gate ? 0.06 : 1,
+          close,
+          obscures ? 0.12 : 1,
+        );
+        for (const material of materials)
+          material.opacity += (opacity - material.opacity) * fade;
+        const scale = Math.min(1, Math.max(0.2, distance / 4));
+        plate.scale.set(0.7 * scale, 0.35 * scale, 1);
+      });
+      if (refreshUI) {
+        lastUI = now;
+        setSnapshot(s);
+        container.dataset.driveState = JSON.stringify(s);
+        container.dataset.gaitEvidence = JSON.stringify({
+          travel: gaitTravel,
+          blend: gaitBlend,
+          ...gaitEvidence,
+        });
+        container.dataset.renderedPose = JSON.stringify({
+          x: carrier.position.x,
+          y: carrier.position.y,
+          z: carrier.position.z,
+          yaw: carrier.rotation.y,
+        });
+      }
+      renderer.render(scene, camera);
     };
     raf = requestAnimationFrame(animate);
     return () => {

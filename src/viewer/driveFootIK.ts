@@ -36,9 +36,9 @@ export function createDriveFootIK(robot: URDFRobot, carrier: THREE.Group) {
   carrier.updateMatrixWorld(true);
   const origin = new THREE.Vector3(),
     foot = new THREE.Vector3(),
-    axis = new THREE.Vector3(),
-    rotation = new THREE.Quaternion();
-  const lastTargets = new Map<string, THREE.Vector3>();
+    axis = new THREE.Vector3();
+  const errorVector = new THREE.Vector3(),
+    lever = new THREE.Vector3();
   return {
     update(travel: number, blend: number) {
       // Blend follows smoothed movement intensity: retain reach margin while stepping,
@@ -56,22 +56,22 @@ export function createDriveFootIK(robot: URDFRobot, carrier: THREE.Group) {
         local.x += path.forward;
         local.y += path.lift;
         const target = carrier.localToWorld(local);
-        lastTargets.set(leg.side, target.clone());
         let valid = true;
         const before = leg.names.map(
           (name) => robot.joints[name].jointValue[0],
         );
         for (let iteration = 0; iteration < 4; iteration++) {
-          carrier.updateMatrixWorld(true);
+          // Refresh only this foot's ancestor chain. All three joints are on
+          // that chain, so their world matrices are current for the Jacobian.
           leg.foot.getWorldPosition(foot);
-          const error = target.clone().sub(foot);
+          const error = errorVector.subVectors(target, foot);
           if (error.length() < 0.0015) break;
           const columns = leg.names.map((name) => {
             const joint = robot.joints[name];
-            joint.getWorldPosition(origin);
-            joint.getWorldQuaternion(rotation);
-            axis.copy(joint.axis).applyQuaternion(rotation).normalize();
-            return axis.clone().cross(foot.clone().sub(origin));
+            origin.setFromMatrixPosition(joint.matrixWorld);
+            // The G1 joint transforms are rigid.
+            axis.copy(joint.axis).transformDirection(joint.matrixWorld);
+            return axis.clone().cross(lever.subVectors(foot, origin));
           });
           const delta = finiteDampedStep(
             [
@@ -115,7 +115,6 @@ export function createDriveFootIK(robot: URDFRobot, carrier: THREE.Group) {
               Math.max(j.limit.lower, Math.min(j.limit.upper, value)),
             );
         }
-        carrier.updateMatrixWorld(true);
         leg.foot.getWorldPosition(foot);
         const error = foot.distanceTo(target);
         maxError = Math.max(maxError, error);

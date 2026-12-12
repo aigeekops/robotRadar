@@ -1,3 +1,4 @@
+import { resizeScene } from "./viewer/renderSize";
 import { loadRobotModel } from "./viewer/robotUrdfLoader";
 import { robotMeshCache } from "./viewer/meshCache";
 import {
@@ -109,11 +110,15 @@ export default function ContactGraspExperience({
     camera.up.set(0, 0, 1);
     camera.position.set(0.32, -0.42, 0.28);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     element.append(renderer.domElement);
     const controls = new OrbitControls(camera, renderer.domElement);
+    let dirty = true;
+    const invalidate = () => {
+      dirty = true;
+    };
+    controls.addEventListener("change", invalidate);
     controls.target.set(-0.03, -0.025, 0.11);
     controls.minDistance = 0.16;
     controls.maxDistance = 1;
@@ -242,8 +247,10 @@ export default function ContactGraspExperience({
         )
           meshCount++;
       });
-      if (robot && meshCount > 0) setVisualReady(true);
-      else failVisual();
+      if (robot && meshCount > 0) {
+        invalidate();
+        setVisualReady(true);
+      } else failVisual();
     };
     const loader = new URDFLoader(manager);
     loader.workingPath = window.location.origin;
@@ -288,15 +295,20 @@ export default function ContactGraspExperience({
     const resize = () => {
       const w = element.clientWidth,
         h = element.clientHeight;
-      renderer.setSize(w, h, false);
+      resizeScene(renderer, w, h, false);
+      invalidate();
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
+    let rendered: GraspSnapshot | null = null;
     renderer.setAnimationLoop(() => {
       const s = latest.current;
+      if (document.hidden || (!dirty && s === rendered)) return;
+      dirty = false;
+      rendered = s;
       if (s) {
         carriage.position.z = 0.145 + s.lift;
         if (robot) {
@@ -317,7 +329,7 @@ export default function ContactGraspExperience({
           if (c) m.position.fromArray(c.position);
         });
       }
-      scene.updateMatrixWorld(true);
+      renderer.render(scene, camera);
       if (s && robot) {
         element.dataset.physicsPose = JSON.stringify({
           time: s.time,
@@ -343,12 +355,12 @@ export default function ContactGraspExperience({
           ),
         });
       }
-      renderer.render(scene, camera);
     });
     return () => {
       disposed = true;
       observer.disconnect();
       renderer.setAnimationLoop(null);
+      controls.removeEventListener("change", invalidate);
       controls.dispose();
       disposeObject(scene);
       renderer.dispose();

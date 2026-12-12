@@ -6,6 +6,8 @@ import {
   type Material,
   type Object3D,
 } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { UrdfMeshLoader } from "./urdfMeshLoader";
 import { robotMeshCache } from "./meshCache";
@@ -58,16 +60,11 @@ function joinMaterialGroups(part: Object3D): Mesh {
 
 export const loadShowroomOverview: UrdfMeshLoader = (path, manager, done) => {
   const read = async () => {
-    const [bytes, { GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
-      fetch(manager.resolveURL(path), {
-        signal: AbortSignal.timeout?.(30_000),
-      }).then((response) => {
-        if (!response.ok) throw new Error(`Overview mesh unavailable: ${path}`);
-        return response.arrayBuffer();
-      }),
-      import("three/examples/jsm/loaders/GLTFLoader.js"),
-      import("three/examples/jsm/libs/meshopt_decoder.module.js"),
-    ]);
+    const response = await fetch(manager.resolveURL(path), {
+      signal: AbortSignal.timeout?.(30_000),
+    });
+    if (!response.ok) throw new Error(`Overview mesh unavailable: ${path}`);
+    const bytes = await response.arrayBuffer();
     const gltf = await new GLTFLoader(manager)
       .setMeshoptDecoder(MeshoptDecoder)
       .parseAsync(bytes, "");
@@ -94,9 +91,8 @@ export const loadShowroomOverview: UrdfMeshLoader = (path, manager, done) => {
   );
 };
 
-/** One shared, never-disposed template per packed model. It is parsed once and
- * reused by every challenge scene, so the ~1 MB asset the showroom already
- * prefetches also covers the drive course and the assembly tray. */
+/** The viewer, drive course and assembly tray share one parsed template
+ * per model. Each scene owns independent copies of the meshes it renders. */
 const packs = new Map<string, Promise<Group | null>>();
 const packManager = new LoadingManager();
 packManager.setURLModifier(siteAsset);
@@ -105,7 +101,7 @@ export function showroomPackPath(model: string) {
   return `/robots/${model}/overview/${model}-showroom.glb`;
 }
 
-function loadShowroomPack(model: string) {
+export function loadShowroomPack(model: string) {
   let promise = packs.get(model);
   if (!promise) {
     promise = new Promise<Group | null>((resolve) => {
@@ -118,6 +114,9 @@ function loadShowroomPack(model: string) {
       );
     });
     packs.set(model, promise);
+    void promise.then((group) => {
+      if (!group && packs.get(model) === promise) packs.delete(model);
+    });
   }
   return promise;
 }

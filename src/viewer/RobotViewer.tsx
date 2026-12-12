@@ -1,15 +1,17 @@
+import { resizeScene } from "./renderSize";
 import { loadRobotModel } from "./robotUrdfLoader";
 import { robotMeshCache } from "./meshCache";
 import {
   showroomMeshName,
   showroomModel,
-  loadShowroomOverview,
+  loadShowroomPack,
 } from "./showroomOverview";
 import {
   withObjMeshSupport,
   withCompressedMeshSupport,
 } from "./urdfMeshLoader";
 import { applyExplode } from "../core/explode";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
   installPhotographicLighting,
@@ -73,6 +75,7 @@ function createWorkshop(): THREE.Group {
     emissive: 0xa4dce8,
     emissiveIntensity: 1.5,
   });
+  const fixtures = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const box = (
     x: number,
     y: number,
@@ -82,15 +85,17 @@ function createWorkshop(): THREE.Group {
     d: number,
     material: THREE.Material,
   ) => {
-    const mesh = new THREE.Mesh(
-      new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.08),
-      material,
+    const geometry = new RoundedBoxGeometry(
+      w,
+      h,
+      d,
+      2,
+      Math.min(w, h, d) * 0.08,
     );
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    room.add(mesh);
-    return mesh;
+    geometry.translate(x, y, z);
+    const group = fixtures.get(material) ?? [];
+    group.push(geometry);
+    fixtures.set(material, group);
   };
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1024;
@@ -190,6 +195,14 @@ function createWorkshop(): THREE.Group {
       box(x - 0.18, y, -0.807, 0.018, 0.02, 0.008, glow);
     }
   }
+  // Static scenery has no picking or per-part animation. Batch by finish
+  // while retaining an independent floor for the separation view.
+  for (const [material, pieces] of fixtures) {
+    const mesh = new THREE.Mesh(mergeGeometries(pieces), material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    room.add(mesh);
+    for (const piece of pieces) piece.dispose();
+  }
   return room;
 }
 export default function RobotViewer(props: Props) {
@@ -197,6 +210,7 @@ export default function RobotViewer(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const runtime = useRef<{
     invalidate: () => void;
+    motion: () => void;
     robot: URDFRobot;
     controls: OrbitControls;
     camera: THREE.PerspectiveCamera;
@@ -218,7 +232,11 @@ export default function RobotViewer(props: Props) {
   const moveCamera = (position: THREE.Vector3, target: THREE.Vector3) => {
     const r = runtime.current;
     if (!r) return;
-    if (document.documentElement.dataset.reducedMotion === "true") {
+    if (
+      document.documentElement.dataset.reducedMotion === "true" ||
+      (position.distanceToSquared(r.camera.position) < 1e-12 &&
+        target.distanceToSquared(r.controls.target) < 1e-12)
+    ) {
       cameraTransition.current = null;
       if (host.current) host.current.dataset.cameraTransition = "false";
       r.camera.position.copy(position);
@@ -252,24 +270,56 @@ export default function RobotViewer(props: Props) {
     let disposed = false;
     let frame = 0;
     const ownedTextures = new Set<THREE.Texture>();
-    let dirty = true;
     let renderedFrames = 0;
     const invalidate = () => {
-      dirty = true;
+      if (!frame && !disposed && !document.hidden)
+        frame = requestAnimationFrame(animate);
     };
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#10171b");
     scene.fog = new THREE.Fog("#10171b", 10, 30);
     const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    const invalidateModel = () => {
+      renderer.shadowMap.needsUpdate = true;
+      invalidate();
+    };
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     element.appendChild(renderer.domElement);
     const controls = new OrbitControls(camera, renderer.domElement);
+    // Keep both levels on the same URDF mesh. This preserves raycast targets,
+    // visibility, materials and transforms throughout a drag or separation.
+    const levels = new Map<
+      THREE.Mesh,
+      { preview: THREE.BufferGeometry; full: THREE.BufferGeometry }
+    >();
+    let restoreDetail = 0;
+    const motion = () => {
+      if (!levels.size) return;
+      if (!restoreDetail) {
+        levels.forEach(({ preview }, mesh) => {
+          mesh.geometry = preview;
+        });
+        invalidateModel();
+      }
+      clearTimeout(restoreDetail);
+      restoreDetail = window.setTimeout(() => {
+        restoreDetail = 0;
+        levels.forEach(({ full }, mesh) => {
+          mesh.geometry = full;
+        });
+        invalidateModel();
+      }, 120);
+    };
+    const cameraChanged = () => {
+      motion();
+      invalidate();
+    };
     const cancelTransition = () => {
       cameraTransition.current = null;
     };
@@ -287,7 +337,7 @@ export default function RobotViewer(props: Props) {
     };
     preferenceChanged();
     controls.addEventListener("start", cancelTransition);
-    controls.addEventListener("change", invalidate);
+    controls.addEventListener("change", cameraChanged);
     window.addEventListener("robot-radar-motion-preference", preferenceChanged);
     controls.minDistance = 0.15;
     controls.maxDistance = 15;
@@ -320,18 +370,16 @@ export default function RobotViewer(props: Props) {
       const h = element.clientHeight;
       camera.aspect = w / Math.max(h, 1);
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      resizeScene(renderer, w, h);
       invalidate();
     });
     observer.observe(element);
     const manager = new THREE.LoadingManager();
     manager.setURLModifier(siteAsset);
-    const model = showroomModel(props.url);
+    // Both direct workbench links and the showroom start with a usable model.
+    // The comparison view omits this prop and requests source meshes directly.
     const overviewModel =
-      callbacks.current.overview ||
-      (callbacks.current.overview === false && model === "go2")
-        ? model
-        : undefined;
+      props.overview === undefined ? undefined : showroomModel(props.url);
     const overviewMeshes = new Map<THREE.Mesh, string>();
     let detailRequested = false;
     let failed = false;
@@ -420,7 +468,7 @@ export default function RobotViewer(props: Props) {
           .add(new THREE.Vector3(radius * 1.9, radius * 0.5, radius * 1.3));
         controls.target.copy(center);
         controls.update();
-        invalidate();
+        invalidateModel();
         element.dataset.meshCache = JSON.stringify(robotMeshCache.stats());
         element.dataset.modelLoadMs = String(
           Math.round(performance.now() - loadStarted),
@@ -447,23 +495,8 @@ export default function RobotViewer(props: Props) {
     );
     const previewManager = new THREE.LoadingManager();
     previewManager.setURLModifier(siteAsset);
-    let overviewRoot: THREE.Object3D | null = null;
     const packedOverview = overviewModel
-      ? new Promise<THREE.Object3D | null>((resolve) => {
-          robotMeshCache.wrap(loadShowroomOverview)(
-            `/robots/${overviewModel}/overview/${overviewModel}-showroom.glb`,
-            previewManager,
-            (group, error) => {
-              if (disposed || error) {
-                robotMeshCache.disposeInstance(group);
-                resolve(null);
-              } else {
-                overviewRoot = group;
-                resolve(group);
-              }
-            },
-          );
-        })
+      ? loadShowroomPack(overviewModel)
       : null;
     let pendingDetails = 0;
     const loadDetail = () => {
@@ -471,7 +504,13 @@ export default function RobotViewer(props: Props) {
       pendingDetails = overviewMeshes.size;
       detailRequested = true;
       setDetailStatus("loading");
-      for (const [mesh, path] of overviewMeshes) {
+      // Limit background downloads. Changing scene drops all work that has
+      // not yet started and leaves any shared in-flight requests intact.
+      const queue = [...overviewMeshes];
+      const next = () => {
+        const item = queue.shift();
+        if (disposed || !item) return;
+        const [mesh, path] = item;
         defaultMeshLoader(path, previewManager, (original, error) => {
           const source =
             original instanceof THREE.Mesh
@@ -480,22 +519,25 @@ export default function RobotViewer(props: Props) {
           if (disposed || error || !(source instanceof THREE.Mesh)) {
             robotMeshCache.disposeInstance(original);
           } else {
-            mesh.geometry.dispose();
-            mesh.geometry = source.geometry;
+            levels.set(mesh, { preview: mesh.geometry, full: source.geometry });
+            if (!restoreDetail) mesh.geometry = source.geometry;
             for (const material of Array.isArray(source.material)
               ? source.material
               : [source.material])
               material.dispose();
             overviewMeshes.delete(mesh);
-            invalidate();
+            invalidateModel();
           }
           pendingDetails--;
           if (pendingDetails === 0 && !disposed) {
+            element.dataset.meshCache = JSON.stringify(robotMeshCache.stats());
             if (!overviewMeshes.size) element.dataset.meshDetail = "full";
             setDetailStatus(overviewMeshes.size ? "error" : "idle");
-          }
+            invalidate();
+          } else if (!disposed) next();
         });
-      }
+      };
+      for (let i = 0; i < 4; ++i) next();
     };
     retryDetail.current = loadDetail;
     loader.loadMeshCb = (path, loadingManager, done) => {
@@ -529,12 +571,7 @@ export default function RobotViewer(props: Props) {
           if (disposed) return;
           const template = group?.getObjectByName(meshName);
           if (template instanceof THREE.Mesh) {
-            // Go2 reuses seven source visuals on seventeen links. Keep each
-            // instance independent and its DAE child transform inside a group.
-            const mesh =
-              overviewModel === "go2"
-                ? robotMeshCache.cloneInstance(template)
-                : template.removeFromParent();
+            const mesh = robotMeshCache.cloneInstance(template);
             overviewMeshes.set(mesh, path);
             finish(
               overviewModel === "go2" ? new THREE.Group().add(mesh) : mesh,
@@ -572,7 +609,8 @@ export default function RobotViewer(props: Props) {
         });
         scene.add(robot);
         runtime.current = {
-          invalidate,
+          invalidate: invalidateModel,
+          motion,
           robot,
           controls,
           camera,
@@ -609,41 +647,80 @@ export default function RobotViewer(props: Props) {
     const pointerDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
     };
-    const select = (e: PointerEvent) => {
-      if (
-        !runtime.current ||
-        Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5
-      )
-        return;
+    const linkAt = (clientX: number, clientY: number) => {
+      const model = runtime.current;
+      if (!model) return null;
       const r = renderer.domElement.getBoundingClientRect();
       pointer.set(
-        ((e.clientX - r.left) / r.width) * 2 - 1,
-        -((e.clientY - r.top) / r.height) * 2 + 1,
+        ((clientX - r.left) / r.width) * 2 - 1,
+        -((clientY - r.top) / r.height) * 2 + 1,
       );
       raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster
-        .intersectObject(runtime.current.robot, true)
-        .find((h) => {
-          let n: THREE.Object3D | null = h.object;
-          while (n) {
-            if (!n.visible) return false;
-            n = n.parent;
-          }
-          return true;
-        });
+      const hit = raycaster.intersectObject(model.robot, true).find((h) => {
+        let n: THREE.Object3D | null = h.object;
+        while (n) {
+          if (!n.visible) return false;
+          n = n.parent;
+        }
+        return true;
+      });
       let node: THREE.Object3D | null = hit?.object || null;
       while (
         node &&
         !(node as THREE.Object3D & { isURDFLink?: boolean }).isURDFLink
       )
         node = node.parent;
+      return node;
+    };
+    const focusLink = (node: THREE.Object3D) => {
+      const bounds = new THREE.Box3();
+      node.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh && child.visible)
+          bounds.union(new THREE.Box3().setFromObject(child));
+      });
+      if (bounds.isEmpty()) return;
+      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+      const current = runtime.current;
+      if (!current) return;
+      const direction = current.camera.position
+        .clone()
+        .sub(current.controls.target)
+        .normalize();
+      const halfFov = Math.min(
+        THREE.MathUtils.degToRad(current.camera.fov / 2),
+        Math.atan(
+          Math.tan(THREE.MathUtils.degToRad(current.camera.fov / 2)) *
+            current.camera.aspect,
+        ),
+      );
+      const distance = Math.max(
+        0.15,
+        (sphere.radius / Math.sin(halfFov)) * 1.2,
+      );
+      moveCamera(
+        sphere.center.clone().addScaledVector(direction, distance),
+        sphere.center,
+      );
+    };
+    const select = (e: PointerEvent) => {
+      if (
+        !runtime.current ||
+        Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5
+      )
+        return;
+      const node = linkAt(e.clientX, e.clientY);
       callbacks.current.onSelect(node?.name || null);
+    };
+    const focus = (e: MouseEvent) => {
+      const node = linkAt(e.clientX, e.clientY);
+      if (node) focusLink(node);
     };
     renderer.domElement.addEventListener("pointerdown", pointerDown);
     renderer.domElement.addEventListener("pointerup", select);
-    const animate = () => {
-      frame = requestAnimationFrame(animate);
-      if (!document.hidden) {
+    renderer.domElement.addEventListener("dblclick", focus);
+    function animate() {
+      frame = 0;
+      if (!disposed && !document.hidden) {
         const transition = cameraTransition.current;
         if (transition) {
           invalidate();
@@ -673,17 +750,13 @@ export default function RobotViewer(props: Props) {
               runtime.current.radius * 1.6)
         )
           loadDetail();
-        if (dirty && finalized) {
+        if (finalized) {
           runtime.current?.updateStudy();
           renderer.render(scene, camera);
-          if (
-            runtime.current &&
-            Number(
-              element.dataset.explodeEvidence
-                ? JSON.parse(element.dataset.explodeEvidence).amount
-                : 0,
-            ) > 0
-          ) {
+          element.dataset.renderDetail = restoreDetail
+            ? "motion"
+            : element.dataset.meshDetail;
+          if (runtime.current && callbacks.current.explode > 0) {
             const bounds = new THREE.Box3().setFromObject(
               runtime.current.robot,
             );
@@ -696,24 +769,30 @@ export default function RobotViewer(props: Props) {
                   );
             element.dataset.explodeProjection = JSON.stringify(projected);
           }
-          dirty = false;
           element.dataset.renderFrames = String(++renderedFrames);
+          if (
+            renderedFrames === 1 &&
+            overviewMeshes.size &&
+            !callbacks.current.overview
+          )
+            invalidate();
           element.dataset.renderResources = JSON.stringify(
             renderer.info.memory,
           );
         }
       }
-    };
-    animate();
+    }
+    document.addEventListener("visibilitychange", invalidate);
+    invalidate();
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", invalidate);
       retryDetail.current = null;
-      if (overviewRoot) robotMeshCache.disposeInstance(overviewRoot);
       cancelAnimationFrame(frame);
       observer.disconnect();
       cameraTransition.current = null;
       controls.removeEventListener("start", cancelTransition);
-      controls.removeEventListener("change", invalidate);
+      controls.removeEventListener("change", cameraChanged);
       window.removeEventListener(
         "robot-radar-motion-preference",
         preferenceChanged,
@@ -721,7 +800,14 @@ export default function RobotViewer(props: Props) {
       controls.dispose();
       renderer.domElement.removeEventListener("pointerdown", pointerDown);
       renderer.domElement.removeEventListener("pointerup", select);
+      renderer.domElement.removeEventListener("dblclick", focus);
       clearStudy();
+      clearTimeout(restoreDetail);
+      // Scene teardown below owns the currently attached geometry.
+      levels.forEach(({ preview, full }, mesh) => {
+        (mesh.geometry === full ? preview : full).dispose();
+      });
+      levels.clear();
       scene.traverse((n) => {
         const mesh = n as THREE.Mesh;
         if (mesh.isMesh) {
@@ -745,11 +831,21 @@ export default function RobotViewer(props: Props) {
       runtime.current = null;
     };
   }, [props.url, props.resetToken]);
-  // React updates cover joint pose, visibility, selections, focus, explode and status.
-  // The RAF stays alive for OrbitControls damping and camera transitions; only dirty scenes draw.
+  // OrbitControls change events keep damping alive. No frame loop at rest.
   useEffect(() => {
     runtime.current?.invalidate();
-  });
+  }, [
+    props.overview,
+    props.jointValues,
+    props.ignoreJointLimits,
+    props.hidden,
+    props.selected,
+    props.highlighted,
+    props.focusToken,
+    props.view,
+    props.viewToken,
+    status,
+  ]);
   useEffect(() => {
     const r = runtime.current;
     if (!r) return;
@@ -764,6 +860,7 @@ export default function RobotViewer(props: Props) {
             Math.min(joint.limit.upper, Math.max(joint.limit.lower, 0)),
         );
     });
+    r.motion();
     if (host.current)
       host.current.dataset.jointState = JSON.stringify(
         Object.fromEntries(
@@ -917,6 +1014,11 @@ export default function RobotViewer(props: Props) {
         }),
       );
       line.raycast = () => {};
+      line.frustumCulled = false;
+      line.geometry.setAttribute(
+        "lineDistance",
+        new THREE.Float32BufferAttribute([0, 0], 1),
+      );
       r.study.add(line);
       edges.push({ child, parent, line });
     });
@@ -965,9 +1067,11 @@ export default function RobotViewer(props: Props) {
     });
     r.updateStudy = () => {
       r.robot.updateMatrixWorld(true);
+      const centers = new Map<THREE.Object3D, THREE.Vector3 | null>();
+      meshes.forEach((_, link) => centers.set(link, center(link)));
       for (const { child, parent, line } of edges) {
-        const a = center(child),
-          b = center(parent);
+        const a = centers.get(child),
+          b = centers.get(parent);
         line.visible = !!a && !!b;
         if (a && b) {
           const points = line.geometry.getAttribute(
@@ -976,12 +1080,13 @@ export default function RobotViewer(props: Props) {
           points.setXYZ(0, a.x, a.y, a.z);
           points.setXYZ(1, b.x, b.y, b.z);
           points.needsUpdate = true;
-          line.geometry.computeBoundingSphere();
-          line.computeLineDistances();
+          const distances = line.geometry.getAttribute("lineDistance");
+          distances.setX(1, a.distanceTo(b));
+          distances.needsUpdate = true;
         }
       }
       for (const { link, sprite } of labels) {
-        const point = center(link);
+        const point = centers.get(link);
         sprite.visible = !!point;
         if (point)
           sprite.position
@@ -1091,10 +1196,16 @@ export default function RobotViewer(props: Props) {
     const targets = new Map(
       [...r.originals.keys()].map((node) => [node, node.position.clone()]),
     );
-    if (document.documentElement.dataset.reducedMotion === "true") {
+    if (
+      document.documentElement.dataset.reducedMotion === "true" ||
+      [...targets].every(([node, target]) => previous.get(node)!.equals(target))
+    ) {
       r.invalidate();
       return;
     }
+    // Compute final bounds once for the camera, but present the old pose until
+    // the first interpolation frame. Rapid reversals start at the visible pose.
+    previous.forEach((position, node) => node.position.copy(position));
     const started = performance.now();
     let animation = 0;
     const animateSeparation = () => {
@@ -1103,7 +1214,7 @@ export default function RobotViewer(props: Props) {
       targets.forEach((target, node) =>
         node.position.lerpVectors(previous.get(node) || target, target, eased),
       );
-      r.robot.updateMatrixWorld(true);
+      r.motion();
       r.invalidate();
       if (progress < 1) animation = requestAnimationFrame(animateSeparation);
     };

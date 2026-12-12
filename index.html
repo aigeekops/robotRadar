@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#15191d" />
+    <link rel="icon" href="data:," />
     <title>Robot Radar · 机器人学习实验室</title>
     <link
       rel="preload"
@@ -11,30 +12,6 @@
       as="fetch"
       crossorigin="anonymous"
     />
-    <script>
-      {
-        const route = new URLSearchParams(location.search);
-        const page = route.get("page");
-        const model = route.get("robot") || "g1";
-        if (
-          (!page || page === "lab") &&
-          !route.get("experience") &&
-          (model === "go2" ||
-            (model === "g1" &&
-              (route.get("showroom") === "1" ||
-                (!route.has("robot") && !route.has("mode")))))
-        ) {
-          for (const path of ["robot.urdf", `overview/${model}-showroom.glb`]) {
-            const preload = document.createElement("link");
-            preload.rel = "preload";
-            preload.as = "fetch";
-            preload.crossOrigin = "anonymous";
-            preload.href = `%BASE_URL%robots/${model}/${path}`;
-            document.head.append(preload);
-          }
-        }
-      }
-    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -838,15 +838,45 @@ body {
   .immersive .topbar {
     height: auto;
     min-height: 62px;
-    padding: 12px;
+    padding: 8px 12px;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 8px 12px;
+  }
+  .immersive .brand {
+    gap: 7px;
+    font-size: 15px;
+  }
+  .immersive .top-actions {
+    gap: 4px;
+  }
+  .immersive .top-actions .project-link {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+  .immersive .top-actions .language {
+    min-height: 36px;
+    border-left: 0;
+    padding: 0 4px;
   }
   .immersive .topbar nav {
     order: 3;
     width: 100%;
-    justify-content: space-between;
-    gap: 10px;
+    flex: 0 0 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .immersive .topbar nav::-webkit-scrollbar {
+    display: none;
+  }
+  .immersive .topbar nav button,
+  .immersive .topbar nav .external-learning {
+    flex: 0 0 auto;
   }
   .immersive .workspace {
     height: auto;
@@ -931,9 +961,6 @@ body {
   }
 }
 @media (max-width: 700px) {
-  .immersive.explore-view .workspace {
-    padding-bottom: 220px;
-  }
   .immersive .robot-strip {
     left: 12px;
     right: 12px;
@@ -1005,11 +1032,14 @@ body {
   }
 }
 @media (max-width: 700px) {
-  /* On the narrow workbench the fleet stays in document flow, not over input controls. */
-  .immersive.explore-view .robot-strip {
+  /* Keep the fleet below the scene so it cannot cover the model briefing or controls. */
+  .immersive .robot-strip {
     position: relative;
     inset: auto;
     margin: 12px;
+    width: calc(100% - 24px);
+    max-width: calc(100% - 24px);
+    z-index: 1;
   }
 }
 .immersive .topbar nav .external-learning {
@@ -1037,10 +1067,20 @@ body {
 }
 @media (max-width: 700px) {
   .immersive .topbar nav {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: flex-start;
-    column-gap: 16px;
-    row-gap: 4px;
+    column-gap: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .immersive .topbar nav button,
+  .immersive .topbar nav .external-learning {
+    font-size: 10px;
+    letter-spacing: 0.3px;
+  }
+  .immersive .topbar nav::-webkit-scrollbar {
+    display: none;
   }
   .immersive .topbar nav button,
   .immersive .topbar nav .external-learning {
@@ -1081,6 +1121,68 @@ body {
   border: 1px solid #537982;
   border-radius: 6px;
   cursor: pointer;
+}
+.immersive .catalog-play-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.catalog-play-filters > span {
+  margin-right: 4px;
+  color: #9aa9b1;
+  font-size: 11px;
+}
+.immersive .catalog-play-filters button {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid #414c53;
+  border-radius: 0;
+  color: #b7c3ca;
+  background: #141b20;
+  font-size: 11px;
+}
+.immersive .catalog-play-filters button:hover,
+.immersive .catalog-play-filters button:focus-visible {
+  border-color: #ff7917;
+  outline-offset: 2px;
+}
+.immersive .catalog-play-filters button.active {
+  border-color: #ff7917;
+  color: #fff;
+  background: #372317;
+}
+.catalog-result-count {
+  margin: 0 0 16px;
+  color: #9aa9b1;
+  font-size: 11px;
+}
+.catalog-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 28px;
+  margin: 0 0 8px;
+}
+.catalog-capabilities span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 7px;
+  border: 1px solid #394950;
+  color: #bfccd2;
+  background: #142027;
+  font-size: 9px;
+}
+.catalog-capabilities .mobility {
+  border-color: #28778e;
+  color: #a9e2f2;
+}
+.catalog-capabilities .grasp,
+.catalog-capabilities .reach {
+  border-color: #986038;
+  color: #ffd1a8;
 }
 .immersive .robot-strip {
   overflow-x: auto;
@@ -1169,8 +1271,27 @@ body {
   .immersive.briefing-view .stage-column {
     height: 680px;
   }
+  .immersive.briefing-view .stage-heading {
+    top: 64px;
+    left: 14px;
+    right: 14px;
+  }
+  .immersive.briefing-view .stage-heading > div {
+    display: block;
+  }
+  .immersive.briefing-view .stage-heading h2,
+  .immersive.briefing-view .stage-heading p {
+    display: none;
+  }
+  .immersive.briefing-view .stage-heading .model-picker {
+    width: max-content;
+    margin: 0;
+    padding: 3px 6px;
+    border: 1px solid #414c53;
+    background: #0d141be8;
+  }
   .immersive.briefing-view .hero-briefing {
-    top: 100px;
+    top: 126px;
     bottom: auto;
     display: flex;
     flex-direction: column;

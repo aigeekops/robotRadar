@@ -89,7 +89,7 @@ function softboxEnvironment() {
 export function installPhotographicLighting(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
-  options: { deferEnvironment?: boolean } = {},
+  options: { deferEnvironment?: boolean; movingSubject?: boolean } = {},
 ) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.88;
@@ -110,7 +110,10 @@ export function installPhotographicLighting(
   const key = new THREE.DirectionalLight(0xfff0db, 2.5);
   key.position.set(3, 5, 4);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  // The drive light tracks the robot, so halve coverage and resolution
+  // together to preserve the same shadow texel density on the subject.
+  const mapSize = options.movingSubject ? 1024 : 2048;
+  key.shadow.mapSize.set(mapSize, mapSize);
   key.shadow.bias = -0.00025;
   key.shadow.normalBias = 0.006;
   key.shadow.radius = 3;
@@ -119,14 +122,19 @@ export function installPhotographicLighting(
   const rim = new THREE.DirectionalLight(0xd7e9f4, 1.6);
   rim.position.set(-2, 4, -4);
   scene.add(ambient, key, key.target, fill, rim);
+  const lightOffset = new THREE.Vector3(3, 5, 4);
+  let lastRadius = 0;
   return {
     prepareEnvironment,
     fit(radius: number, center = new THREE.Vector3(0, radius * 0.5, 0)) {
-      const extent = Math.max(radius * 4.2, 0.5);
-      key.position
-        .copy(center)
-        .add(new THREE.Vector3(3, 5, 4).multiplyScalar(radius));
+      key.position.copy(center).addScaledVector(lightOffset, radius);
       key.target.position.copy(center);
+      if (radius === lastRadius) return;
+      lastRadius = radius;
+      const extent = Math.max(
+        radius * (options.movingSubject ? 2.1 : 4.2),
+        0.5,
+      );
       Object.assign(key.shadow.camera, {
         left: -extent,
         right: extent,

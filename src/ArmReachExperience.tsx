@@ -1,3 +1,4 @@
+import { resizeScene } from "./viewer/renderSize";
 import ChallengeLoading from "./ChallengeLoading";
 import { loadRobotModel } from "./viewer/robotUrdfLoader";
 import { robotMeshCache } from "./viewer/meshCache";
@@ -39,6 +40,10 @@ export default function ArmReachExperience({
   const pausedRef = useRef(false);
   const operated = useRef(false);
   const zh = lang === "zh";
+  const dirty = useRef(true);
+  useEffect(() => {
+    dirty.current = true;
+  }, [values, stage, status]);
   useEffect(() => {
     const element = host.current!;
     let disposed = false,
@@ -71,9 +76,12 @@ export default function ArmReachExperience({
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
     camera.up.set(0, 0, 1);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     element.appendChild(renderer.domElement);
     const controls = new OrbitControls(camera, renderer.domElement);
+    const invalidate = () => {
+      dirty.current = true;
+    };
+    controls.addEventListener("change", invalidate);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x566778, 3));
     const light = new THREE.DirectionalLight(0xffffff, 3);
     light.position.set(2, -3, 4);
@@ -154,6 +162,7 @@ export default function ArmReachExperience({
         return;
       }
       ready = true;
+      invalidate();
       fit();
       target.visible = tip.visible = true;
       setStatus("ready");
@@ -264,7 +273,8 @@ export default function ArmReachExperience({
         h = element.clientHeight;
       camera.aspect = w / Math.max(h, 1);
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      resizeScene(renderer, w, h);
+      invalidate();
       if (ready) fit();
     };
     const observer = new ResizeObserver(resize);
@@ -277,9 +287,11 @@ export default function ArmReachExperience({
       const loaded = model.current,
         endpoint = loaded?.links[armEndpoints[robot.id]];
       if (ready && endpoint && targets.current.length) {
-        loaded!.updateMatrixWorld(true);
-        endpoint.getWorldPosition(tip.position);
-        target.position.copy(targets.current[stageRef.current]);
+        // Scoring keeps time even while the camera and arm are at rest.
+        if (dirty.current) {
+          endpoint.getWorldPosition(tip.position);
+          target.position.copy(targets.current[stageRef.current]);
+        }
         const distance = tip.position.distanceTo(target.position);
         dwell.current =
           pausedRef.current ||
@@ -294,8 +306,10 @@ export default function ArmReachExperience({
           lastUi = now;
         }
       }
-      controls.update();
-      renderer.render(scene, camera);
+      if (ready && dirty.current && !document.hidden) {
+        dirty.current = false;
+        renderer.render(scene, camera);
+      }
       frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
@@ -305,6 +319,7 @@ export default function ArmReachExperience({
       document.removeEventListener("visibilitychange", suspend);
       cancelAnimationFrame(frame);
       observer.disconnect();
+      controls.removeEventListener("change", invalidate);
       controls.dispose();
       disposeObject(scene);
       renderer.dispose();

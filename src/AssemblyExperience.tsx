@@ -1,3 +1,4 @@
+import { resizeScene } from "./viewer/renderSize";
 import ChallengeLoading from "./ChallengeLoading";
 import { loadRobotModel } from "./viewer/robotUrdfLoader";
 import { robotMeshCache } from "./viewer/meshCache";
@@ -7,10 +8,7 @@ import {
   withObjMeshSupport,
   withCompressedMeshSupport,
 } from "./viewer/urdfMeshLoader";
-import {
-  showroomModel,
-  withShowroomOverview,
-} from "./viewer/showroomOverview";
+import { showroomModel, withShowroomOverview } from "./viewer/showroomOverview";
 import {
   installPhotographicLighting,
   photographicMaterial,
@@ -91,9 +89,19 @@ export default function AssemblyExperience({
   const requestRender = useRef<() => void>(() => {});
   const markerButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const [steps, setSteps] = useState<VisualStep[]>([]);
-  const [session, setSession] = useState<BuildSession>(initialBuild);
+  // The renderer owns continuous motion. Only publish state that affects the
+  // controls, confirmation progress or timer, never re-render the tray per frame.
+  const [session, publishSession] = useState<BuildSession>(initialBuild);
   const sessionRef = useRef(session);
-  sessionRef.current = session;
+  const setSession = (
+    update: BuildSession | ((s: BuildSession) => BuildSession),
+  ) => {
+    const next =
+      typeof update === "function" ? update(sessionRef.current) : update;
+    sessionRef.current = next;
+    publishSession(next);
+    requestRender.current();
+  };
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -131,22 +139,6 @@ export default function AssemblyExperience({
     );
   };
   selectRef.current = select;
-  const ticking =
-    status === "ready" &&
-    !session.paused &&
-    session.phase !== "complete" &&
-    (session.started || session.auto);
-  useEffect(() => {
-    if (!ticking) return;
-    let previous = performance.now();
-    const timer = window.setInterval(() => {
-      const now = performance.now();
-      const dt = (now - previous) / 1000;
-      previous = now;
-      setSession((s) => tickBuild(s, dt, steps.length));
-    }, 40);
-    return () => clearInterval(timer);
-  }, [steps.length, ticking]);
   useEffect(() => {
     const release = () =>
       setSession((s) => ({ ...s, held: false, confirmation: 0 }));
@@ -192,7 +184,10 @@ export default function AssemblyExperience({
       height = element.clientHeight,
       cameraDirty = true,
       renderedFrames = 0;
+    let wakeup = 0,
+      previousTick = 0;
     const invalidate = () => {
+      clearTimeout(wakeup);
       if (!disposed && !frame && !document.hidden)
         frame = requestAnimationFrame(animate);
     };
@@ -214,8 +209,8 @@ export default function AssemblyExperience({
     const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
     camera.position.set(3, 2.5, 5);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -294,7 +289,7 @@ export default function AssemblyExperience({
       height = element.clientHeight;
       camera.aspect = width / Math.max(1, height);
       camera.updateProjectionMatrix();
-      renderer.setSize(width, height);
+      resizeScene(renderer, width, height);
       cameraChanged();
     });
     observer.observe(element);
@@ -552,7 +547,7 @@ export default function AssemblyExperience({
       const p = point.clone().project(camera);
       return {
         x: (p.x * 0.5 + 0.5) * width,
-        y: (-0.5 * p.y + 0.5) * element.clientHeight,
+        y: (-0.5 * p.y + 0.5) * height,
         visible: p.z < 1 && p.z > -1,
       };
     };
@@ -592,7 +587,30 @@ export default function AssemblyExperience({
     function animate(now: number) {
       frame = 0;
       if (disposed || document.hidden) return;
-      const state = sessionRef.current;
+      const prev = sessionRef.current;
+      const ticking =
+        finalized &&
+        !prev.paused &&
+        prev.phase !== "complete" &&
+        (prev.started || prev.auto);
+      const state =
+        ticking && previousTick
+          ? tickBuild(prev, (now - previousTick) / 1000, sceneSteps.length)
+          : prev;
+      previousTick = ticking ? now : 0;
+      sessionRef.current = state;
+      if (
+        state.phase !== prev.phase ||
+        state.marker !== prev.marker ||
+        Math.floor(state.elapsed) !== Math.floor(prev.elapsed)
+      )
+        publishSession(state);
+      if (state.phase === "confirm") {
+        markerButtons.current[state.marker]?.style.setProperty(
+          "--hold",
+          `${state.confirmation * 100}%`,
+        );
+      }
       const overview = overviewRef.current;
       const trayPage = trayPageRef.current;
       const trayStart = state.step + trayPage * 4;
@@ -741,14 +759,21 @@ export default function AssemblyExperience({
         });
         cameraDirty = false;
       }
+      if (poseChanged || flightChanged) renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
       element.dataset.renderFrames = String(++renderedFrames);
-      if (pulse) invalidate();
+      // Camera changes invalidate immediately, including damping. Only the
+      // idle highlight and clock can wait for a lower-frequency refresh.
+      if (ticking && (state.phase === "flying" || state.held || state.auto))
+        invalidate();
+      else if (!frame && (pulse || ticking))
+        wakeup = window.setTimeout(invalidate, 50);
     }
     invalidate();
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
+      clearTimeout(wakeup);
       requestRender.current = () => {};
       observer.disconnect();
       document.removeEventListener("visibilitychange", invalidate);
@@ -791,7 +816,6 @@ export default function AssemblyExperience({
     status,
     session.step,
     session.phase,
-    session.fly,
     session.paused,
     trayPage,
     trayOverview,
