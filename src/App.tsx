@@ -253,8 +253,10 @@ export default function App() {
     } catch {}
   }, [answers]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const explodeFrame = useRef(0);
   const [formFilter, setFormFilter] = useState("all");
+  const [catalogPlayFilter, setCatalogPlayFilter] = useState<
+    "all" | "drive" | "manipulation"
+  >("all");
   const robotStrip = useRef<HTMLDivElement>(null);
   const robot = robots.find((r) => r.id === robotId) || robots[0];
   const activeRobotId = useRef("");
@@ -342,14 +344,12 @@ export default function App() {
         : "Robot Radar · Embodied Robotics Learning";
   }, [lang, completed]);
   const stop = () => {
-    cancelAnimationFrame(explodeFrame.current);
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
     setRunning(false);
   };
   useEffect(
     () => () => {
-      cancelAnimationFrame(explodeFrame.current);
       if (timer.current) clearInterval(timer.current);
     },
     [],
@@ -500,7 +500,6 @@ export default function App() {
   ]);
   useEffect(() => {
     const restore = () => {
-      cancelAnimationFrame(explodeFrame.current);
       setMotionReset((value) => value + 1);
       if (timer.current) clearInterval(timer.current);
       timer.current = null;
@@ -596,20 +595,9 @@ export default function App() {
   };
   const animateSeparation = () => {
     stop();
-    const start = explode;
-    const target = explode > 0.05 ? 0 : 0.7;
-    if (document.documentElement.dataset.reducedMotion === "true") {
-      setExplode(target);
-      return;
-    }
-    const at = performance.now();
-    const tick = (now: number) => {
-      const progress = Math.min((now - at) / 900, 1);
-      const eased = progress * progress * (3 - 2 * progress);
-      setExplode(start + (target - start) * eased);
-      if (progress < 1) explodeFrame.current = requestAnimationFrame(tick);
-    };
-    explodeFrame.current = requestAnimationFrame(tick);
+    // RobotViewer interpolates from the current pose to this target. Sending
+    // intermediate targets here restarted its animation and camera every frame.
+    setExplode((value) => (value > 0.05 ? 0 : 0.7));
   };
   const showBriefing = () => {
     setAssemblyFromExplore(false);
@@ -779,6 +767,15 @@ export default function App() {
     { id: "sources", icon: ShieldCheck, zh: "资料与边界", en: "Evidence" },
   ];
   const activeLesson = lessons.find((l) => l.id === lessonId) || lessons[0];
+  const catalogRobots = robots.filter((entry) => {
+    const matchesForm = formFilter === "all" || entry.form === formFilter;
+    const manipulation = manipulationExperienceFor(entry);
+    const matchesPlay =
+      catalogPlayFilter === "all" ||
+      (catalogPlayFilter === "drive" && supportsRobotDrive(entry)) ||
+      (catalogPlayFilter === "manipulation" && !!manipulation);
+    return matchesForm && matchesPlay;
+  });
   const filteredParts = info.parts.filter((p) =>
     p.toLowerCase().includes(search.toLowerCase()),
   );
@@ -863,6 +860,7 @@ export default function App() {
           <button
             className="project-link"
             type="button"
+            aria-label={t("打开微信公众号信息", "Open WeChat information")}
             aria-haspopup="dialog"
             aria-controls="wechat-follow"
             onClick={() => wechatDialog.current?.showModal()}
@@ -872,6 +870,10 @@ export default function App() {
           </button>
           <a
             className="project-link"
+            aria-label={t(
+              "打开 GitHub 源码仓库",
+              "Open the GitHub source repository",
+            )}
             href="https://github.com/aigeekops/robotRadar"
             target="_blank"
             rel="noopener noreferrer"
@@ -1006,32 +1008,6 @@ export default function App() {
                     )}
                   </span>
                 </p>
-              </div>
-              <div className="robot-strip" ref={robotStrip}>
-                {robots.map((r, i) => (
-                  <button
-                    key={r.id}
-                    className={`robot-chip ${robot.id === r.id ? "selected" : ""}`}
-                    onClick={() => switchRobot(r.id)}
-                  >
-                    <span className="robot-number">0{i + 1}</span>
-                    <img
-                      className="fleet-thumbnail"
-                      data-src={siteAsset(`/previews/${r.id}-256.webp`)}
-                      decoding="async"
-                      alt=""
-                    />
-                    <div>
-                      <strong>{r.name[lang]}</strong>
-                      <small>{r.manufacturer}</small>
-                    </div>
-                    <ChevronRight size={16} />
-                  </button>
-                ))}
-                <div className="library-count">
-                  <span>{String(robots.length).padStart(2, "0")}</span>
-                  <small>{t("官方模型", "OFFICIAL MODELS")}</small>
-                </div>
               </div>
               <main className="workspace">
                 <div className="stage-column">
@@ -1368,8 +1344,8 @@ export default function App() {
                     <span>
                       <MousePointer2 size={13} />
                       {t(
-                        "拖动旋转 · 滚轮缩放 · 点击选择部件",
-                        "Drag to orbit · Scroll to zoom · Click a link",
+                        "拖动旋转 · 滚轮缩放 · 点击选中 · 双击聚焦",
+                        "Drag to orbit · Scroll to zoom · Click to select · Double-click to focus",
                       )}
                     </span>
                     <button onClick={() => setResetToken((v) => v + 1)}>
@@ -2392,6 +2368,38 @@ export default function App() {
                   </div>
                 </aside>
               </main>
+              <div
+                className="robot-strip"
+                ref={robotStrip}
+                aria-label={t("选择机器人机型", "Choose a robot model")}
+              >
+                {robots.map((r, i) => (
+                  <button
+                    key={r.id}
+                    className={`robot-chip ${robot.id === r.id ? "selected" : ""}`}
+                    onClick={() => switchRobot(r.id)}
+                    aria-pressed={robot.id === r.id}
+                    title={r.name[lang]}
+                  >
+                    <span className="robot-number">0{i + 1}</span>
+                    <img
+                      className="fleet-thumbnail"
+                      data-src={siteAsset(`/previews/${r.id}-256.webp`)}
+                      decoding="async"
+                      alt=""
+                    />
+                    <div>
+                      <strong>{r.name[lang]}</strong>
+                      <small>{r.manufacturer}</small>
+                    </div>
+                    <ChevronRight size={16} />
+                  </button>
+                ))}
+                <div className="library-count">
+                  <span>{String(robots.length).padStart(2, "0")}</span>
+                  <small>{t("官方模型", "OFFICIAL MODELS")}</small>
+                </div>
+              </div>
             </>
           )}
           {page === "catalog" && (
@@ -2430,38 +2438,102 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <div className="catalog-grid">
-                {robots
-                  .filter((r) => formFilter === "all" || r.form === formFilter)
-                  .map((r, i) => (
-                    <article key={r.id}>
-                      <div className="catalog-visual">
-                        <span className="catalog-index">0{i + 1}</span>
-                        <img
-                          src={siteAsset(`/previews/${r.id}-640.webp`)}
-                          srcSet={`${siteAsset(`/previews/${r.id}-256.webp`)} 256w, ${siteAsset(`/previews/${r.id}-640.webp`)} 640w`}
-                          sizes="(max-width: 700px) 100vw, 25vw"
-                          loading={i < 4 ? "eager" : "lazy"}
-                          decoding="async"
-                          alt={r.name[lang]}
-                        />
-                        <span>{r.manufacturer.toUpperCase()}</span>
-                      </div>
-                      <div className="catalog-copy">
-                        <span className="eyebrow">{formLabel(r.form)}</span>
-                        <h2>{r.name[lang]}</h2>
-                        <p>{r.description[lang]}</p>
-                        <button
-                          className="primary"
-                          onClick={() => switchRobot(r.id)}
-                        >
-                          {t("进入实验室", "Enter laboratory")}
-                          <ArrowUpRight size={16} />
-                        </button>
-                      </div>
-                    </article>
-                  ))}
+              <div
+                className="catalog-play-filters"
+                role="group"
+                aria-label={t(
+                  "按挑战玩法筛选",
+                  "Filter by available challenge",
+                )}
+              >
+                <span>{t("我想玩", "I want to play")}</span>
+                {(
+                  [
+                    ["all", t("全部玩法", "Any challenge")],
+                    ["drive", t("移动挑战", "Mobility challenges")],
+                    ["manipulation", t("抓取或定位", "Grasp or reach")],
+                  ] as const
+                ).map(([filter, label]) => (
+                  <button
+                    key={filter}
+                    className={catalogPlayFilter === filter ? "active" : ""}
+                    aria-pressed={catalogPlayFilter === filter}
+                    data-testid={`catalog-play-${filter}`}
+                    onClick={() => setCatalogPlayFilter(filter)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
+              <p
+                className="catalog-result-count"
+                role="status"
+                aria-live="polite"
+              >
+                {t("找到", "Showing")} {catalogRobots.length} / {robots.length}{" "}
+                {t("个机型", "robots")}
+              </p>
+              <div className="catalog-grid">
+                {catalogRobots.map((r, i) => (
+                  <article key={r.id}>
+                    <div className="catalog-visual">
+                      <span className="catalog-index">0{i + 1}</span>
+                      <img
+                        src={siteAsset(`/previews/${r.id}-640.webp`)}
+                        srcSet={`${siteAsset(`/previews/${r.id}-256.webp`)} 256w, ${siteAsset(`/previews/${r.id}-640.webp`)} 640w`}
+                        sizes="(max-width: 700px) 100vw, 25vw"
+                        loading={i < 4 ? "eager" : "lazy"}
+                        decoding="async"
+                        alt={r.name[lang]}
+                      />
+                      <span>{r.manufacturer.toUpperCase()}</span>
+                    </div>
+                    <div className="catalog-copy">
+                      <span className="eyebrow">{formLabel(r.form)}</span>
+                      <h2>{r.name[lang]}</h2>
+                      <div
+                        className="catalog-capabilities"
+                        aria-label={t("可玩的挑战", "Available challenges")}
+                      >
+                        {supportsRobotDrive(r) && (
+                          <span className="mobility">
+                            {t("移动挑战", "Mobility")}
+                          </span>
+                        )}
+                        {manipulationExperienceFor(r) === "grasp" && (
+                          <span className="grasp">
+                            {t("抓取挑战", "Grasp")}
+                          </span>
+                        )}
+                        {manipulationExperienceFor(r) === "reach" && (
+                          <span className="reach">
+                            {t("定位挑战", "Reach")}
+                          </span>
+                        )}
+                        <span className="assembly">
+                          {t("装配挑战", "Assembly")}
+                        </span>
+                      </div>
+                      <p>{r.description[lang]}</p>
+                      <button
+                        className="primary"
+                        onClick={() => switchRobot(r.id)}
+                      >
+                        {t("进入实验室", "Enter laboratory")}
+                        <ArrowUpRight size={16} />
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              {catalogRobots.length === 0 && (
+                <p className="catalog-empty" role="status">
+                  {t(
+                    "这个机型类别下没有对应挑战。请选择其他机型类别或挑战玩法。",
+                    "No matching challenge is available for this robot type. Choose a different type or challenge.",
+                  )}
+                </p>
+              )}
               <section
                 className="catalog-research"
                 aria-label={t("行业资料机型", "Industry research robots")}

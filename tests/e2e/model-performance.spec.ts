@@ -154,7 +154,12 @@ test("parsed mesh cache survives explicit reload without new mesh requests and k
     /meshCount/,
   );
   await expect(page.locator(".viewer-status")).toHaveCount(0);
-  expect(packRequests).toBe(0);
+  await expect(page.locator(".viewer")).toHaveAttribute(
+    "data-mesh-detail",
+    "full",
+  );
+  expect(packRequests).toBe(1);
+  expect(meshRequests).toBe(26);
   const viewer = page.locator(".viewer"),
     before = JSON.parse((await viewer.getAttribute("data-mesh-cache"))!);
   const bounds = await viewer.getAttribute("data-model-bounds");
@@ -167,6 +172,8 @@ test("parsed mesh cache survives explicit reload without new mesh requests and k
     )
     .toBeGreaterThan(before.hits);
   await expect(page.locator(".viewer-status")).toHaveCount(0);
+  await expect(viewer).toHaveAttribute("data-mesh-detail", "full");
+  expect(packRequests).toBe(1);
   expect(meshRequests).toBe(requests);
   expect(await viewer.getAttribute("data-model-bounds")).toBe(bounds);
   const after = JSON.parse((await viewer.getAttribute("data-mesh-cache"))!);
@@ -223,6 +230,89 @@ test("production sidecars decode when the static host does not set Content-Encod
     /meshCount/,
   );
   await expect(page.locator(".viewer-status")).toHaveCount(0);
+  await expect(page.locator(".viewer")).toHaveAttribute(
+    "data-mesh-detail",
+    "full",
+  );
   expect(compressed).toBe(26);
   expect(raw).toBe(0);
+});
+
+test("G1 parts can be separated before detail arrives, then return to full detail after movement", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = 0;
+  await page.route(/\/robots\/g1\/meshes\/.*\.stl(\.gz)?$/i, async (route) => {
+    started++;
+    await blocked;
+    await route.continue();
+  });
+  const viewer = page.locator(".viewer");
+  try {
+    await page.goto("/?robot=g1&mode=parts&lang=zh");
+    await expect(viewer).toHaveAttribute("data-mesh-detail", "overview");
+    await expect(viewer).toHaveAttribute("data-render-frames", /^[1-9]/);
+    await page.locator(".stage-separation button").click();
+    await expect(viewer).toHaveAttribute(
+      "data-explode-evidence",
+      /"amount":0.7/,
+    );
+    await expect.poll(() => started).toBe(4);
+  } finally {
+    release();
+  }
+  await expect(viewer).toHaveAttribute("data-render-detail", "full");
+  await page.evaluate(() => {
+    const viewer = document.querySelector(".viewer")!;
+    const observer = new MutationObserver(() => {
+      if (viewer.getAttribute("data-render-detail") === "motion") {
+        viewer.setAttribute("data-observed-motion", "yes");
+        observer.disconnect();
+      }
+    });
+    observer.observe(viewer, {
+      attributes: true,
+      attributeFilter: ["data-render-detail"],
+    });
+  });
+  await page.locator(".stage-separation button").click();
+  await expect(viewer).toHaveAttribute("data-observed-motion", "yes");
+  await expect(viewer).toHaveAttribute("data-render-detail", "full");
+  await expect(viewer).toHaveAttribute("data-explode-evidence", /"amount":0,/);
+  await expect(viewer.locator("canvas")).toHaveCount(1);
+});
+
+test("G1 showroom, drive and assembly share one decoded download, even without HTTP caching", async ({
+  page,
+}) => {
+  let downloads = 0;
+  await page.route("**" + g1Pack, async (route) => {
+    downloads++;
+    await route.continue();
+  });
+  await page.goto("/?lang=zh");
+  await expect(page.locator(".viewer")).toHaveAttribute(
+    "data-mesh-detail",
+    "overview",
+  );
+  await page.getByTestId("home-game-drive").click();
+  await expect(page.locator(".drive-scene")).toHaveAttribute(
+    "data-drive-state",
+    /"gate":0/,
+  );
+  await page.getByRole("button", { name: "退出试驾", exact: true }).click();
+  await expect(page.locator(".viewer")).toHaveAttribute(
+    "data-mesh-detail",
+    "overview",
+  );
+  await page.getByTestId("home-game-build").click();
+  await expect(page.getByTestId("assembly-canvas")).toHaveAttribute(
+    "data-source-mesh-count",
+    "26",
+  );
+  expect(downloads).toBe(1);
 });

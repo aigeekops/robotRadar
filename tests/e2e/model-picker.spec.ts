@@ -31,3 +31,30 @@ test("full-name model picker exposes every actual model and keeps selection visi
     ).toBe(true);
   }
 });
+
+test("showroom keeps a compact model picker visible on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.goto("/?robot=g1&showroom=1&lang=zh");
+  const select = page.getByLabel("切换机型", { exact: true });
+  await expect(select).toBeVisible();
+  await select.selectOption("go2");
+  await expect(page.locator(".hero-briefing h1")).toHaveText("GO2");
+  await expect(page.locator(".viewer-status")).toHaveCount(0);
+  await expect(page.locator('.robot-chip[aria-pressed="true"]')).toContainText(
+    "宇树 Go2",
+  );
+  await expect(page.getByTestId("home-game-drive")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  ).toBe(true);
+  expect(
+    await page
+      .locator(".topbar nav")
+      .evaluate((nav) => nav.scrollWidth <= nav.clientWidth + 1),
+  ).toBe(true);
+  await page.screenshot({ path: "qa/home-picker-390x667.png" });
+});

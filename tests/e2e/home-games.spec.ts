@@ -9,6 +9,9 @@ for (const [width, height] of [
   }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/?robot=g1&showroom=1&lang=zh");
+    await expect(
+      page.getByRole("button", { name: /宇树 G1/ }).first(),
+    ).toHaveAttribute("aria-pressed", "true");
     for (const id of ["home-game-drive", "home-game-build"]) {
       const button = page.getByTestId(id);
       await expect(button).toBeInViewport();
@@ -23,7 +26,28 @@ for (const [width, height] of [
         }),
       ).toBe(true);
     }
+    await expect(page.locator(".viewer-status")).toHaveCount(0);
     await page.screenshot({ path: `qa/home-games-${width}x${height}.png` });
+    if (width <= 700) {
+      const flow = await page.evaluate(() => {
+        const workspace = document.querySelector(".workspace")!;
+        const fleet = document.querySelector(".robot-strip")!;
+        const action = document.querySelector(
+          '[data-testid="home-game-build"]',
+        )!;
+        const workspaceBounds = workspace.getBoundingClientRect();
+        const fleetBounds = fleet.getBoundingClientRect();
+        const actionBounds = action.getBoundingClientRect();
+        return {
+          position: getComputedStyle(fleet).position,
+          fleetAfterScene: fleetBounds.top >= workspaceBounds.bottom - 1,
+          actionBeforeFleet: actionBounds.bottom < fleetBounds.top,
+        };
+      });
+      expect(flow.position).toBe("relative");
+      expect(flow.fleetAfterScene).toBe(true);
+      expect(flow.actionBeforeFleet).toBe(true);
+    }
     await page.getByTestId("home-game-drive").click();
     await expect(page).toHaveURL(/experience=drive/);
     await expect(page).toHaveURL(/page=lab/);

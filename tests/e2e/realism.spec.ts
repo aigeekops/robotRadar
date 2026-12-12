@@ -35,3 +35,22 @@ test("photographic scene sleeps when idle and redraws camera, joints, selection 
   await expect(viewer).toHaveAttribute("data-camera-transition", "false");
   await page.screenshot({ path: "qa/cinema-demand-render.png" });
 });
+
+test("double-clicking a visible link centers it in the 3D view", async ({
+  page,
+}) => {
+  await page.goto("/?robot=g1&mode=parts&lang=zh");
+  const viewer = page.locator(".viewer");
+  await expect(page.locator(".viewer-status")).toHaveCount(0);
+  const canvas = page.locator(".viewer canvas");
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.dblclick(
+    bounds!.x + bounds!.width / 2,
+    bounds!.y + bounds!.height / 2,
+    { delay: 100 },
+  );
+  await expect(page.locator(".selection-card")).toBeVisible();
+  await expect(viewer).toHaveAttribute("data-camera-transition", "true");
+  await expect(viewer).toHaveAttribute("data-camera-transition", "false");
+});
